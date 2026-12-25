@@ -58,9 +58,9 @@ catalog:
   tailwind-merge: ^3.3.1
   tailwindcss: ^4.1.14
   tsx: ^4.21.0
-  vite: ^7.3.2
+  vite: ^7.3.8
   wouter: ^3.3.5
-  zod: ^3.25.76
+  zod: ^4.6.6
 
 autoInstallPeers: false
 
@@ -143,6 +143,14 @@ overrides:
   "rollup>@rollup/rollup-win32-x64-msvc": "-"
   # drizzle-kit uses esbuild internally on an older version that's vulnerable, this overrides it
   "@esbuild-kit/esm-loader": "npm:tsx@^4.21.0"
-  esbuild: "0.27.3"
+  esbuild: "^0.28.1"
   # socket.io 4.8.4 still resolves engine.io 6.6.9 (GHSA-2gc4-cqfq-p2gv, DoS); force the fix
-  engine.io: "^6.6.10"
+  engine.io: "^6.6.13"
+  # Fixed versions that the parent packages do not accept yet (pnpm audit)
+  "engine.io-client>ws": "^8.23.0"
+  "engine.io>ws": "^8.23.0"
+  "socket.io-adapter>ws": "^8.23.0"
+  "orval>js-yaml": "^4.3.2"
+  "@typescript-eslint/typescript-estree>minimatch": "^11.0.8"
+  "typedoc>minimatch": "^11.0.8"
+  "eslint-plugin-react-hooks>zod": "^4.6.6"
