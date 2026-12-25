@@ -1,5 +1,7 @@
-// The real-time contract between the web app and the API server. Both sides
-// import from here, so an event or payload can only change in one place.
+// The real-time contract between the clients (web app, mobile app) and the API
+// server. The web app and the server import from here, so an event or payload
+// can only change in one place. The mobile app (mobile/, in Dart) mirrors it by
+// hand: change mobile/lib/domain/models/protocol_models.dart too.
 
 // Traits the server can check itself, so the answer can't be a lie.
 export const VERIFIABLE_ATTRIBUTES = [
@@ -20,6 +22,27 @@ export type Reaction = (typeof REACTIONS)[number];
 
 export const BOT_LEVELS = ["easy", "normal", "hard"] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
+
+// Who is connected: a browser, or the native mobile app. Decided by the server
+// (see client-info.ts), not taken from the client's word alone.
+export type ClientKind = "web" | "mobile";
+
+// Why a player reports their opponent.
+export const REPORT_REASONS = ["insult", "sexual", "hate", "spam", "cheating", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+// The Socket.IO handshake (`auth`). Everything is optional and validated by the
+// server. The web app only sends the first two.
+export interface HandshakeAuth {
+  token?: string; // secret session token: takes the player's seat back
+  profile?: string; // secret profile token: statistics, wallet
+  client?: "mobile";
+  appVersion?: string; // x.y.z, refused below MIN_MOBILE_VERSION
+  platform?: "ios" | "android";
+  device?: string; // random install id, hashed by the server
+  blocked?: string[]; // blockKeys of the players this one blocked
+  verifiedOnly?: boolean; // refuse free questions from opponents
+}
 
 export type RoomMode = "quick" | "private" | "bot";
 export type RoomPhase = "waiting" | "selection" | "playing" | "ended";
@@ -155,10 +178,15 @@ export interface ClientToServerEvents {
   get_my_stats: () => void;
   react: (payload: { emoji: Reaction }) => void;
   accept_rematch: () => void;
+  // Moderation of what players write (names, free questions). Works on the
+  // current opponent, even after they left the room.
+  report_player: (payload: { reason: ReportReason }) => void;
+  block_player: () => void;
+  set_verified_only: (payload: { enabled: boolean }) => void;
 }
 
 export interface ServerToClientEvents {
-  session: (payload: { token: string; playerId: string }) => void;
+  session: (payload: { token: string; playerId: string; client: ClientKind }) => void;
   profile: (payload: { token: string }) => void;
   my_stats: (payload: MyStatsPayload) => void;
   rating_update: (payload: RatingUpdate) => void;
@@ -201,5 +229,9 @@ export interface ServerToClientEvents {
   opponent_reconnected: () => void;
   rematch_requested: (payload: { byPlayerId: string }) => void;
   rematch_started: (payload: RoomStartPayload) => void;
+  // ok: false when this player already sent too many reports.
+  player_reported: (payload: { ok: boolean }) => void;
+  // The client keeps the key and sends it back in the handshake (`blocked`).
+  player_blocked: (payload: { blockKey: string; name: string }) => void;
   error: (payload: { message: string }) => void;
 }

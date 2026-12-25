@@ -27,10 +27,8 @@ export const ANSWER_TIME_MS = 45_000 * TIME_SCALE;
 // Not scaled by TIME_SCALE: it's about human reaction time, not clock length.
 export const TIEBREAK_MIN_GAP_MS = 1_000;
 
-// Abuse limits. Rooms only exist while a session holds them, so capping
-// sessions caps rooms and the matchmaking queue too.
-export const MAX_SESSIONS = 2_000;
-export const MAX_CONNECTIONS_PER_IP = 20;
+// Abuse limits. The caps on sessions and connections can be changed without a
+// release: see ../limits.ts (MAX_SESSIONS, MAX_CONNECTIONS_PER_IP…).
 // A socket that sits doing nothing outside a game (not in a room, not in the
 // queue, or alone in a private room nobody joined) is dropped after this
 // long, so idle tabs can't hold the per-network and server-wide caps.
@@ -38,6 +36,9 @@ export const IDLE_TIMEOUT_MS = 10 * 60_000 * TIME_SCALE;
 export const EVENT_BURST = 20;
 export const EVENTS_PER_SECOND = 5;
 export const MAX_DROPPED_EVENTS = 100;
+export const MAX_REPORTS_PER_SESSION = 5;
+// Free questions kept per room as evidence for a report.
+export const MAX_KEPT_FREE_QUESTIONS = 60;
 
 // A forfeit is only ranked when both players made at least this many moves
 // (a question asked or a wrong guess; timeouts don't count). Two questions

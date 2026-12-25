@@ -1,4 +1,5 @@
 import { VERIFIABLE_ATTRIBUTES, type VerifiableAttribute } from "@workspace/game-protocol";
+import { isObjectionable } from "../moderation";
 import type { Room } from "./state";
 
 // Validation of everything that comes from the client.
@@ -25,6 +26,8 @@ const UNSAFE_NAME_CHARS = /[\p{C}\p{Zl}\p{Zp}\u200B-\u200F\u202A-\u202E\u2060-\u
 export function cleanName(raw: unknown): string {
   if (typeof raw !== "string") return "Joueur";
   const name = raw.normalize("NFC").replace(/\s+/g, " ").replace(UNSAFE_NAME_CHARS, "").trim().slice(0, 24).trim();
+  // Names are seen by strangers and on the leaderboard: same word filter as free questions.
+  if (isObjectionable(name)) return "Joueur";
   return name || "Joueur";
 }
 

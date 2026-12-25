@@ -39,6 +39,8 @@ export function createPlayer(session: Session): Player {
     token: session.token,
     profileToken: session.profileToken,
     ip: session.ip,
+    client: session.client.kind,
+    deviceKey: session.client.deviceKey,
     isBot: false,
     name: session.name,
     selectedCharacterId: null,
@@ -78,6 +80,8 @@ export function createRoom(code: string, mode: Room["mode"]): Room {
     pausedTimerKey: null,
     pausedTimerMs: 0,
     timerStartedAt: null,
+    departed: null,
+    freeQuestions: [],
   };
 }
 

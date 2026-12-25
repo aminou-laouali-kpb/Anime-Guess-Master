@@ -1,4 +1,6 @@
 import { randomBytes } from "crypto";
+import type { ClientInfo } from "../client-info";
+import { BLOCK_KEY_RE, MAX_BLOCKED, blockKeyOf } from "../moderation";
 import { newProfileToken } from "../stats";
 import { TOKEN_RE, payloadOf } from "./input";
 import { removeFromQueue } from "./matchmaking";
@@ -44,6 +46,11 @@ export function attachSession(ctx: Engine, socket: GameSocket): Session {
       playerId: randomId(12),
       profileToken: "",
       ip: "",
+      client: socket.data.client as ClientInfo,
+      blockKey: "",
+      blocked: new Set(),
+      verifiedOnly: false,
+      reportsSent: 0,
       name: "Joueur",
       socketId: socket.id,
       roomCode: null,
@@ -58,6 +65,17 @@ export function attachSession(ctx: Engine, socket: GameSocket): Session {
   session.profileToken =
     typeof profile === "string" && TOKEN_RE.test(profile) ? profile : newProfileToken();
   session.ip = (socket.data.ip as string | undefined) ?? "unknown";
+  session.client = socket.data.client as ClientInfo;
+  session.blockKey = blockKeyOf(session.profileToken);
+  // The app keeps its block list and sends it back on every connection.
+  if (Array.isArray(auth["blocked"])) {
+    session.blocked = new Set(
+      auth["blocked"]
+        .filter((k): k is string => typeof k === "string" && BLOCK_KEY_RE.test(k))
+        .slice(0, MAX_BLOCKED),
+    );
+  }
+  if (typeof auth["verifiedOnly"] === "boolean") session.verifiedOnly = auth["verifiedOnly"];
 
   return session;
 }

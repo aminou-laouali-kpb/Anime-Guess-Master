@@ -1,4 +1,5 @@
 import { addToRoom, createRoom, dealBoard, emitRoomJoined, generateCode } from "./rooms";
+import { blockedBetween } from "./safety";
 import type { Engine, Session } from "./state";
 import { updateTimer } from "./timers";
 
@@ -16,10 +17,16 @@ export function joinQueue(ctx: Engine, session: Session): number | null {
     return ctx.queue.indexOf(session.token) + 1;
   }
 
-  // Skip anyone who disconnected while waiting.
+  // Skip anyone who disconnected while waiting, and never pair two players
+  // when one blocked the other (that one stays in the queue).
   let waiting: Session | undefined;
-  while (!waiting && ctx.queue.length > 0) {
-    const candidate = ctx.sessions.get(ctx.queue.shift()!);
+  for (let i = 0; i < ctx.queue.length && !waiting; ) {
+    const candidate = ctx.sessions.get(ctx.queue[i]!);
+    if (candidate?.socketId && blockedBetween(candidate, session)) {
+      i += 1;
+      continue;
+    }
+    ctx.queue.splice(i, 1);
     if (candidate?.socketId) waiting = candidate;
   }
 

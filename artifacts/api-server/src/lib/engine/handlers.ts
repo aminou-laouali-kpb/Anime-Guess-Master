@@ -1,7 +1,10 @@
 import type { Socket } from "socket.io";
 import { REACTIONS, type ClientToServerEvents, type LogEntry } from "@workspace/game-protocol";
 import { BOT_LEVELS, BOT_NAMES } from "../bot";
+import { type ClientInfo, OutdatedClientError, readClientInfo } from "../client-info";
+import { socketLimits } from "../limits";
 import { logger } from "../logger";
+import { isObjectionable } from "../moderation";
 import { TokenBucket, clientIp, networkKey } from "../rate-limit";
 import { MIN_RANKED_GAMES, getPlayerStats, statsEnabled } from "../stats";
 import { driveBot } from "./bot-driver";
@@ -9,42 +12,71 @@ import {
   EVENT_BURST,
   EVENTS_PER_SECOND,
   IDLE_TIMEOUT_MS,
-  MAX_CONNECTIONS_PER_IP,
   MAX_DROPPED_EVENTS,
   MAX_LIVES,
   MAX_QUESTIONS_PER_GAME,
-  MAX_SESSIONS,
   REACTION_COOLDOWN_MS,
 } from "./config";
-import { payloadOf, readAttribute, readCharacterId, readName, readString } from "./input";
+import { TOKEN_RE, payloadOf, readAttribute, readCharacterId, readName, readString } from "./input";
 import { joinQueue, removeFromQueue } from "./matchmaking";
 import { addToRoom, createRoom, dealBoard, emitRoomJoined, generateCode, opponentOf, snapshotFor } from "./rooms";
 import { askVerified, leaveRoom, makeGuess, selectCharacter, startRematch } from "./rules";
+import { blockOpponent, blockedBetween, keepFreeQuestion, opponentBlocked, reportOpponent } from "./safety";
 import { attachSession, endSession, randomId } from "./sessions";
 import { type Engine, type GameSocket, type Player, type Room, emitToPlayer, roomOf } from "./state";
 import { startAwayClock, stopAwayClock, updateTimer } from "./timers";
 
 // Socket.IO entry points: connection limits, then one handler per client event.
 
-// Caps how many sockets one network (IPv4 address or IPv6 /64, see
-// networkKey) and the whole server can hold.
+const increment = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+
+function decrement(counts: Map<string, number>, key: string): void {
+  const count = (counts.get(key) ?? 1) - 1;
+  if (count > 0) counts.set(key, count);
+  else counts.delete(key);
+}
+
+// Refuses mobile apps that are too old, and caps how many sockets one network
+// (IPv4 address or IPv6 /64, see networkKey) and the whole server can hold.
+// Browsers and mobile apps are counted apart: the app gets a higher cap per
+// network (carrier CGNAT) combined with a cap per profile.
 export function connectionGate(ctx: Engine) {
+  const limits = socketLimits();
   return (socket: GameSocket, next: (err?: Error) => void): void => {
     const ip = clientIp(socket.request);
-    const netKey = networkKey(ip);
-    if ((ctx.connectionsPerIp.get(netKey) ?? 0) >= MAX_CONNECTIONS_PER_IP) {
+    const auth = payloadOf(socket.handshake.auth);
+    let client: ClientInfo;
+    try {
+      client = readClientInfo(socket.request, auth);
+    } catch (err) {
+      if (!(err instanceof OutdatedClientError)) throw err;
+      next(err);
+      return;
+    }
+
+    const mobile = client.kind === "mobile";
+    const netKey = `${client.kind}:${networkKey(ip)}`;
+    const profileKey =
+      mobile && typeof auth["profile"] === "string" && TOKEN_RE.test(auth["profile"]) ? auth["profile"] : null;
+    if (
+      (ctx.connectionsPerNetwork.get(netKey) ?? 0) >=
+        (mobile ? limits.maxConnectionsPerIpMobile : limits.maxConnectionsPerIp) ||
+      (profileKey && (ctx.connectionsPerProfile.get(profileKey) ?? 0) >= limits.maxConnectionsPerProfile)
+    ) {
       next(new Error("too_many_connections"));
       return;
     }
-    const auth = payloadOf(socket.handshake.auth);
     const resuming = typeof auth["token"] === "string" && ctx.sessions.has(auth["token"]);
-    if (!resuming && ctx.sessions.size >= MAX_SESSIONS) {
+    if (!resuming && ctx.sessions.size >= limits.maxSessions) {
       next(new Error("server_full"));
       return;
     }
     socket.data.ip = ip;
+    socket.data.client = client;
     socket.data.netKey = netKey;
-    ctx.connectionsPerIp.set(netKey, (ctx.connectionsPerIp.get(netKey) ?? 0) + 1);
+    socket.data.profileKey = profileKey;
+    increment(ctx.connectionsPerNetwork, netKey);
+    if (profileKey) increment(ctx.connectionsPerProfile, profileKey);
     next();
   };
 }
@@ -121,7 +153,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   }
 
   try {
-    socket.emit("session", { token: session.token, playerId: session.playerId });
+    socket.emit("session", { token: session.token, playerId: session.playerId, client: session.client.kind });
     socket.emit("profile", { token: session.profileToken });
 
     const restored = currentRoomAndPlayer();
@@ -176,6 +208,8 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       token: `bot:${randomId(12)}`, // never matches a session
       profileToken: "",
       ip: "",
+      client: "web",
+      deviceKey: null,
       isBot: true,
       name: BOT_NAMES[botLevel],
       selectedCharacterId: null,
@@ -222,6 +256,12 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     }
     if (room.phase !== "waiting") {
       socket.emit("error", { message: "La partie a déjà commencé." });
+      return;
+    }
+    const host = ctx.sessions.get(room.players[0]!.token);
+    if (host && blockedBetween(host, session)) {
+      // Same answer as a wrong code: says nothing about the block.
+      socket.emit("error", { message: "Partie introuvable. Vérifie le code et réessaie." });
       return;
     }
 
@@ -311,11 +351,21 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       return;
     }
 
+    if (ctx.sessions.get(opponent.token)?.verifiedOnly) {
+      socket.emit("error", { message: "Ton adversaire n’accepte que les questions vérifiées." });
+      return;
+    }
+
     const q = readString(question, 200);
     if (!q) return;
+    if (isObjectionable(q)) {
+      socket.emit("error", { message: "Cette question ne peut pas être envoyée. Reformule-la." });
+      return;
+    }
 
     room.pendingQuestion = q;
     room.pendingAskerId = player.id;
+    keepFreeQuestion(room, player, q);
 
     emitToPlayer(ctx, opponent, "question_asked", { question: q, askerId: player.id });
     socket.emit("awaiting_answer", { question: q });
@@ -396,10 +446,28 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     ];
   });
 
+  // ── Moderation: report or block the opponent (Apple guideline 1.2) ───────
+  on("report_player", ({ reason }) => {
+    const current = currentRoomAndPlayer();
+    const ok = current && reportOpponent(session, current.room, current.player, reason);
+    if (ok !== null) socket.emit("player_reported", { ok });
+  });
+
+  on("block_player", () => {
+    const current = currentRoomAndPlayer();
+    const blocked = current && blockOpponent(session, current.room, current.player);
+    if (blocked) socket.emit("player_blocked", blocked);
+  });
+
+  on("set_verified_only", ({ enabled }) => {
+    if (typeof enabled === "boolean") session.verifiedOnly = enabled;
+  });
+
   // ── Rematch ──────────────────────────────────────────────────────────────
   on("request_rematch", () => {
     const current = currentRoomAndPlayer();
     if (!current || current.room.phase !== "ended" || current.room.players.length < 2) return;
+    if (opponentBlocked(ctx, current.room, current.player)) return;
     if (refuseNewGame()) return;
 
     current.room.rematchRequestedBy = current.player.id;
@@ -414,6 +482,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     if (room.phase !== "ended" || room.players.length < 2) return;
     // Only the player who did *not* ask can accept.
     if (!room.rematchRequestedBy || room.rematchRequestedBy === player.id) return;
+    if (opponentBlocked(ctx, room, player)) return;
     if (refuseNewGame()) return;
     startRematch(ctx, room);
   });
@@ -421,10 +490,8 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   // ── Disconnect ───────────────────────────────────────────────────────────
   socket.on("disconnect", () => {
     if (idleTimer) clearTimeout(idleTimer);
-    const netKey = socket.data.netKey as string;
-    const count = (ctx.connectionsPerIp.get(netKey) ?? 1) - 1;
-    if (count > 0) ctx.connectionsPerIp.set(netKey, count);
-    else ctx.connectionsPerIp.delete(netKey);
+    decrement(ctx.connectionsPerNetwork, socket.data.netKey as string);
+    if (socket.data.profileKey) decrement(ctx.connectionsPerProfile, socket.data.profileKey as string);
 
     try {
       // A newer tab took over this session: nothing to clean up.

@@ -9,6 +9,7 @@ import type {
   ServerToClientEvents,
 } from "@workspace/game-protocol";
 import type { BotLevel } from "../bot";
+import type { ClientInfo } from "../client-info";
 import { SHUTDOWN_MESSAGE } from "./config";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -26,6 +27,8 @@ export interface Player {
   token: string; // secret session token, never sent to anyone but its owner
   profileToken: string; // secret, long-lived: links results to stats
   ip: string;
+  client: ClientInfo["kind"];
+  deviceKey: string | null; // hashed install id (mobile app), memory only
   isBot: boolean;
   name: string;
   selectedCharacterId: string | null;
@@ -74,6 +77,11 @@ export interface Room {
   pausedTimerMs: number;
   // When the running clock started counting for timerPlayerId (null: none).
   timerStartedAt: number | null;
+  // The opponent who left, so the remaining player can still report or block them.
+  departed: Player | null;
+  // Free questions sent in this room, kept across rematches, timeouts and
+  // departures: the evidence joined to a report (see safety.ts).
+  freeQuestions: { askerId: string; question: string }[];
 }
 
 // A session outlives a single socket so a player can reload the page or lose
@@ -83,6 +91,14 @@ export interface Session {
   playerId: string;
   profileToken: string;
   ip: string;
+  client: ClientInfo;
+  // Public key other players use to block this profile (see moderation.ts).
+  blockKey: string;
+  // Profiles this player blocked: never matched together again.
+  blocked: Set<string>;
+  // Refuses free (unverified) questions from opponents (default for minors in the app).
+  verifiedOnly: boolean;
+  reportsSent: number;
   name: string;
   socketId: string | null;
   roomCode: string | null;
@@ -116,12 +132,22 @@ export interface Engine {
   queue: string[];
   lifecycle: { acceptingGames: boolean };
   // Caps how many sockets one network (IPv4 address or IPv6 /64, see
-  // networkKey) can hold. One count per Socket.IO server.
-  connectionsPerIp: Map<string, number>;
+  // networkKey) can hold: "web:<network>" and "mobile:<network>" are counted
+  // apart. One count per Socket.IO server.
+  connectionsPerNetwork: Map<string, number>;
+  connectionsPerProfile: Map<string, number>; // mobile app only
 }
 
 export function createEngine(io: GameServer): Engine {
-  return { io, rooms, sessions, queue: matchmakingQueue, lifecycle, connectionsPerIp: new Map() };
+  return {
+    io,
+    rooms,
+    sessions,
+    queue: matchmakingQueue,
+    lifecycle,
+    connectionsPerNetwork: new Map(),
+    connectionsPerProfile: new Map(),
+  };
 }
 
 // First step of a graceful shutdown: refuse new games and warn everyone

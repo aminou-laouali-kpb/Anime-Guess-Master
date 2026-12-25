@@ -1,18 +1,19 @@
+import { isIPv4 } from "net";
 import type { GameOverReason, LogEntry, VerifiableAttribute } from "@workspace/game-protocol";
 import { logger } from "../logger";
 import { networkKey } from "../rate-limit";
 import { recordGame, statsEnabled } from "../stats";
 import { botReact, cancelBot } from "./bot-driver";
 import { MAX_LIVES, MIN_MOVES_FOR_RANKED_FORFEIT, TIEBREAK_MIN_GAP_MS } from "./config";
-
-// Endings where both players found the character (see breakTie).
-const TIE_REASONS = new Set<GameOverReason>(["draw", "tiebreak_lives", "tiebreak_time"]);
 import { allCharacters, boardOf, dealBoard, opponentOf, publicPlayers } from "./rooms";
 import { type Engine, type Player, type Room, type Session, emitToPlayer, roomOf, socketOf } from "./state";
 import { chargeTurnTime, clearTimer, updateTimer } from "./timers";
 
 // Game actions shared by human players (socket handlers) and the bot, and how
 // a game ends and gets recorded.
+
+// Endings where both players found the character (see breakTie).
+const TIE_REASONS = new Set<GameOverReason>(["draw", "tiebreak_lives", "tiebreak_time"]);
 
 function movesBy(room: Room, player: Player): number {
   return room.log.filter(
@@ -47,15 +48,28 @@ function reportResult(ctx: Engine, room: Room, winner: Player, loser: Player, re
   // would farm Elo too. A forfeit only moves the rating once the game was
   // really played: otherwise an alt account could queue, meet its main and
   // quit at once, again and again.
+  //
+  // Mobile carriers put many subscribers behind one IPv4 address (CGNAT): two
+  // players of the mobile app on the same IPv4 may still be ranked, under the
+  // stricter conditions checked in recordGame (established profiles, daily
+  // cap). Not on the same IPv6 /64, which is one subscriber. The same install
+  // on both sides is never ranked.
+  const network = networkKey(winner.ip);
+  const sameNetwork = network === networkKey(loser.ip);
+  const sharedNetwork =
+    sameNetwork && isIPv4(network) && winner.client === "mobile" && loser.client === "mobile";
+  const sameDevice = winner.deviceKey !== null && winner.deviceKey === loser.deviceKey;
   const ranked =
     room.mode === "quick" &&
     room.round === 1 &&
-    networkKey(winner.ip) !== networkKey(loser.ip) &&
+    !sameDevice &&
+    (!sameNetwork || sharedNetwork) &&
     (reason !== "forfeit" || hadRealPlay(room, winner, loser));
   recordGame({
     winner: { profileToken: winner.profileToken, name: winner.name },
     loser: { profileToken: loser.profileToken, name: loser.name },
     ranked,
+    sharedNetwork,
     mode: room.mode,
     reason,
     draw,
@@ -112,6 +126,7 @@ export function leaveRoom(ctx: Engine, session: Session): void {
   socketOf(ctx, session)?.leave(room.code);
   const leaver = room.players.find((p) => p.token === session.token);
   room.players = room.players.filter((p) => p.token !== session.token);
+  if (leaver) room.departed = leaver;
 
   const remaining = room.players[0];
   if (!remaining || remaining.isBot) {
