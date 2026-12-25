@@ -191,8 +191,10 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final phase = ref.watch(gameControllerProvider.select((s) => s.phase));
     ref.listen(inviteControllerProvider, (_, _) => _makeRoomForInvite());
-    ref.listen(gameControllerProvider.select((s) => s.phase), (_, next) {
-      _makeRoomForInvite();
+    ref.listen(gameControllerProvider.select((s) => s.phase), (prev, next) {
+      // Une partie qui vient de finir : le joueur voit d'abord son résultat,
+      // l'invitation l'attend à l'accueil.
+      if (next != GamePhase.ended || prev != GamePhase.playing && prev != GamePhase.selection) _makeRoomForInvite();
       // Un message de la partie couvrirait le résultat et ses boutons.
       if (next == GamePhase.ended) scaffoldMessengerKey.currentState?.clearSnackBars();
       if (next == GamePhase.selection) HapticFeedback.mediumImpact();

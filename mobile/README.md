@@ -81,7 +81,7 @@ Sans ce fichier, `flutter build apk --release` signe avec la clé de **debug** (
 
 **Âge** (`domain/age.dart`) : mois et année de naissance avant toute chose. Moins de 13 ans : refusé, rien n'est envoyé au serveur ni aux régies, y compris aux lancements suivants. Moins de 16 ans : questions vérifiées par défaut, pubs marquées, pas d'ATT. Seuls la tranche et le mois où elle change sont gardés ; le jour n'étant pas demandé, l'anniversaire compte à partir du mois suivant.
 
-**Jetons** : trousseau iOS / Android Keystore, lus une fois au démarrage, migrés depuis les préférences ; si le trousseau est en panne, l'app continue avec les préférences. Ils sont exclus de la sauvegarde Android (clé non transférable) : un nouveau téléphone repart avec un nouveau profil.
+**Jetons** : trousseau iOS / Android Keystore, lus une fois au démarrage, migrés depuis les préférences ; si le trousseau est en panne, l'app continue avec les préférences. Un profil déjà rangé mais illisible n'est remplacé qu'après trois lancements de suite en échec. Ils sont exclus de la sauvegarde Android (clé non transférable) : un nouveau téléphone repart avec un nouveau profil.
 
 **Casting indépendant du code** : personnages, traits, univers et portraits viennent du serveur ; aucun nom de personnage ni d'œuvre dans l'app. Le trait `anime` est affiché « Univers » (casting original : 72 personnages, 10 univers). Les traductions de traits ne couvrent que des mots génériques (couleurs, espèces génériques) ; une valeur inconnue s'affiche telle quelle. Aucune mention de « Qui est-ce ? » (vérifié par un test). Portraits : `cached_network_image` avec repli « initiales sur dégradé ».
 

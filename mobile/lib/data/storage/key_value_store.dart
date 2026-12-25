@@ -69,6 +69,10 @@ class StoreKeys {
   /// Jeton de profil (statistiques, classement). Comme le jeton de session, il
   /// est rangé dans le trousseau (voir secure_key_value_store.dart).
   static const profileToken = 'anime_who_profile';
+
+  /// Présent si le jeton de profil est dans le trousseau ; vaut le nombre de
+  /// lancements de suite où il n'a pas pu être lu.
+  static const vaultedProfile = 'vaulted_profile';
   static const playerName = 'anime_who_name';
   static const muteReactions = 'anime_who_mute_reactions';
   static const adHistory = 'anime_who_ad_history';

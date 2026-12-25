@@ -327,7 +327,7 @@ void main() {
     expect(find.byKey(const Key('join-submit')), findsNothing);
   });
 
-  testWidgets('invitation : quitte une salle vide, jamais une partie en cours', (tester) async {
+  testWidgets('invitation : attend la fin de la partie et le résultat', (tester) async {
     final h = await pumpApp(tester, stored: {StoreKeys.playerName: 'Moi'});
     await startGame(tester, h);
     h.links.add(Uri.parse('https://exemple.fr/?code=K7P2QX'));
@@ -335,6 +335,11 @@ void main() {
     expect(h.socket.sentOf<LeaveRoom>(), isEmpty);
     expect(find.byKey(const Key('ask-button')), findsOneWidget);
     h.socket.receive('game_over', {'winnerId': 'me', 'reason': 'correct_guess', 'opponentCharacterId': 'c7'});
+    await tester.pumpAndSettle();
+    expect(h.socket.sentOf<LeaveRoom>(), isEmpty, reason: 'le résultat d’abord');
+    expect(find.byKey(const Key('join-submit')), findsNothing);
+    await tester.ensureVisible(find.text('Retour à l’accueil'));
+    await tester.tap(find.text('Retour à l’accueil'));
     await tester.pumpAndSettle();
     expect(h.socket.sentOf<LeaveRoom>(), hasLength(1));
     expect(find.byKey(const Key('join-submit')), findsOneWidget);
@@ -348,6 +353,21 @@ void main() {
     h.links.add(Uri.parse('animewho://p/MONCOD'));
     await tester.pump();
     expect(h.socket.sentOf<LeaveRoom>(), hasLength(1));
+  });
+
+  testWidgets('départage au temps rechargé : temps affichés même si l’adversaire est parti', (tester) async {
+    final h = await pumpApp(tester, stored: {StoreKeys.playerName: 'Moi'});
+    h.socket.receive('session', {'token': 'S' * 32, 'playerId': 'me'});
+    h.socket.receive('state_sync', {'room': {
+      'code': 'OLD123', 'phase': 'ended', 'mode': 'quick', 'characters': boardJson(), 'myCharacterId': 'c1',
+      'players': [{'id': 'me', 'name': 'Moi', 'lives': 3}], 'myEliminatedIds': <String>[],
+      'opponentReady': true, 'opponentConnected': false, 'opponentName': 'Rival', 'log': <Object>[],
+      'timer': {'actingPlayerId': null, 'msLeft': null}, 'winnerId': 'me', 'gameOverReason': 'tiebreak_time',
+      'turnMs': {'me': 61200, 'opp': 65900},
+    }});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('61 s'), findsOneWidget);
+    expect(find.textContaining('66 s'), findsOneWidget);
   });
 
   testWidgets('code : coller le lien entier', (tester) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -126,7 +128,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _joinDialogOpen = true;
     final code = await showDialog<String>(context: context, builder: (_) => const _JoinCodeDialog());
     _joinDialogOpen = false;
-    if (code != null) ref.read(gameControllerProvider.notifier).joinRoom(code);
+    if (!mounted) return;
+    if (code == null) {
+      unawaited(_maybeOfferInvite()); // reçue pendant que la fenêtre était ouverte
+      return;
+    }
+    ref.read(inviteControllerProvider.notifier).clear();
+    ref.read(gameControllerProvider.notifier).joinRoom(code);
   }
 
   /// Lien d'invitation : code déjà rempli, le joueur confirme. On attend le

@@ -218,6 +218,8 @@ Côté HTTP, les routes par profil utilisent un en-tête `Authorization` (jamais
 | `MAX_CONNECTIONS_PER_IP` / `MAX_CONNECTIONS_PER_IP_MOBILE` / `MAX_CONNECTIONS_PER_PROFILE` | 20 / 100 / 3 | Voir §3. |
 | `HTTP_RATE_LIMIT_PER_IP` / `HTTP_RATE_LIMIT_PER_IP_AUTHENTICATED` / `HTTP_RATE_LIMIT_PER_PROFILE` | 120 / 600 / 60 | Requêtes par minute. |
 | `SHARED_NETWORK_MIN_RANKED_GAMES` / `SHARED_NETWORK_RANKED_PER_DAY` | 5 / 3 | Règle Elo « même réseau mobile ». |
+| `NETWORK_PAIR_RANKED_PER_DAY` / `NETWORK_PAIR_RANKED_PER_DAY_MOBILE` | 2 / 10 | Parties classées sur 24 h entre deux mêmes réseaux (10 si l'un est l'app en IPv4). |
+| `MIN_RANKED_GAME_SECONDS` | 45 | Une partie plus courte est enregistrée mais pas classée. |
 | `DATABASE_URL` | (aucune) | Active statistiques, classement, portefeuille, droits, récompenses. |
 | `REVENUECAT_WEBHOOK_AUTH` | (aucune) | Secret de l'en-tête *Authorization* du webhook. Sans elle : webhook désactivé (404). |
 | `REVENUECAT_API_KEY` | (aucune) | Clé **secrète** API v1 RevenueCat, pour `POST /me/sync-purchases`. Jamais dans l'app. |

@@ -146,7 +146,44 @@ void main() {
     });
   });
 
+  group('trousseau illisible par moments', () {
+    test('le profil déjà rangé n’est pas remplacé pour une panne passagère', () async {
+      final base = InMemoryStore();
+      final vault = FakeVault();
+      final first = await SecureKeyValueStore.open(base, vault: vault);
+      await first.setString(StoreKeys.profileToken, 'MIEN');
+      vault.broken = true;
+      final bad = await SecureKeyValueStore.open(base, vault: vault);
+      vault.broken = false;
+      await bad.setString(StoreKeys.profileToken, 'PROVISOIRE');
+      expect(bad.getString(StoreKeys.profileToken), 'PROVISOIRE');
+      expect(base.getString(StoreKeys.profileToken), isNull);
+      final back = await SecureKeyValueStore.open(base, vault: vault);
+      expect(back.getString(StoreKeys.profileToken), 'MIEN');
+    });
+
+    test('perdu pour de bon : le nouveau profil est gardé au 3e lancement', () async {
+      final base = InMemoryStore();
+      final vault = FakeVault();
+      await (await SecureKeyValueStore.open(base, vault: vault)).setString(StoreKeys.profileToken, 'MIEN');
+      vault.broken = true;
+      late SecureKeyValueStore store;
+      for (var i = 1; i <= 3; i++) {
+        store = await SecureKeyValueStore.open(base, vault: vault);
+        await store.setString(StoreKeys.profileToken, 'NEUF$i');
+      }
+      expect((await SecureKeyValueStore.open(base, vault: vault)).getString(StoreKeys.profileToken), 'NEUF3');
+    });
+  });
+
   group('invitations', () {
+    test('message collé sans lien : le code, pas les premières lettres', () {
+      expect(normalizeInviteInput('Viens me défier sur AnimeWho ! Code de la partie : ABC234'), 'ABC234');
+      expect(normalizeInviteInput('Come and challenge me on AnimeWho! Game code: ABC234'), 'ABC234');
+      expect(normalizeInviteInput('abc-234'), 'ABC234');
+      expect(normalizeInviteInput('abc2345'), 'ABC234');
+    });
+
     test('liens reconnus', () {
       expect(inviteCodeFromUri(Uri.parse('animewho://p/abc234')), 'ABC234');
       expect(inviteCodeFromUri(Uri.parse('https://exemple.fr/?code=ABC234')), 'ABC234');

@@ -95,24 +95,50 @@ void main() {
       h.socket.receive('opponent_left', {'cancelled': true, 'opponentCharacterId': null});
       h.socket.receive('room_joined', joined());
       expect(c.read(gameControllerProvider).phase, GamePhase.queue);
+      expect(h.socket.sentOf<JoinLobby>(), hasLength(1));
       h.socket.push(const LeaveAcknowledgedEvent());
+      expect(h.socket.sentOf<JoinLobby>(), hasLength(2));
       h.socket.receive('room_joined', joined());
       expect(c.read(gameControllerProvider).phase, GamePhase.selection);
     });
 
-    testWidgets('sans accusé (serveur plus ancien) : on réécoute au bout de quelques secondes', (tester) async {
+    testWidgets('accusé perdu (anti-flood) : renvoyé, la nouvelle demande attend', (tester) async {
       final (h, c, ctrl) = start();
-      h.socket.open();
+      h.socket.open(room: room('playing'));
       h.socket.ackLeaves = false;
-      ctrl.joinQueue();
       ctrl.leaveGame();
       ctrl.joinQueue();
-      await tester.pump(kLeaveAckTimeout);
+      expect(h.socket.sentOf<JoinLobby>(), isEmpty);
+      h.socket.ackLeaves = true;
+      await tester.pump(kLeaveRetryDelay);
+      await tester.pump();
+      expect(h.socket.sentOf<LeaveRoom>(), hasLength(2));
+      expect(h.socket.sentOf<JoinLobby>(), hasLength(1));
       h.socket.receive('room_joined', joined());
       expect(c.read(gameControllerProvider).phase, GamePhase.selection);
+      await tester.pump(kLeaveRetryDelay);
+      expect(h.socket.sentOf<LeaveRoom>(), hasLength(2));
     });
 
-    test('hors ligne : quittée aussi côté serveur au retour, sans y revenir', () {
+    testWidgets('connexion morte sans qu’on le sache : quittée au retour', (tester) async {
+      final (h, c, ctrl) = start();
+      h.socket.open(room: room('playing'));
+      h.socket.ackLeaves = false; // rien n'arrive au serveur
+      ctrl.leaveGame();
+      await tester.pump(const Duration(seconds: 12));
+      ctrl.joinQueue();
+      h.socket.drop('ping timeout');
+      h.socket.ackLeaves = true;
+      final before = h.socket.sentOf<LeaveRoom>().length;
+      h.socket.open(room: room('playing'));
+      expect(c.read(gameControllerProvider).phase, GamePhase.queue);
+      expect(h.socket.sentOf<LeaveRoom>(), hasLength(before + 1));
+      await tester.pump();
+      expect(h.socket.sentOf<JoinLobby>(), hasLength(1));
+      expect(c.read(gameControllerProvider).phase, GamePhase.queue);
+    });
+
+    test('hors ligne : quittée aussi côté serveur au retour, sans y revenir', () async {
       final (h, c, ctrl) = start();
       h.socket.open(room: room('playing'));
       h.socket.drop();
@@ -124,19 +150,22 @@ void main() {
       expect(c.read(gameControllerProvider).phase, GamePhase.home);
       expect(h.socket.sentOf<LeaveRoom>(), hasLength(1));
       expect(notices, isEmpty);
+      await Future<void>.delayed(Duration.zero); // accusé reçu
       // La fois suivante, tout est oublié : une vraie partie est rendue.
       h.socket.drop();
       h.socket.open(room: room('playing'));
       expect(c.read(gameControllerProvider).phase, GamePhase.playing);
     });
 
-    test('hors ligne puis nouvelle partie : la demande remplace l’ancienne partie', () {
+    test('hors ligne puis nouvelle partie : la demande remplace l’ancienne partie', () async {
       final (h, c, ctrl) = start();
       h.socket.open(room: room('playing'));
       h.socket.drop();
       ctrl.leaveGame();
       ctrl.joinQueue();
       h.socket.open(room: room('playing'));
+      expect(h.socket.sentOf<LeaveRoom>(), hasLength(1), reason: 'le serveur ignore join_lobby pendant une partie');
+      await Future<void>.delayed(Duration.zero);
       expect(c.read(gameControllerProvider).phase, GamePhase.queue);
       expect(h.socket.sentOf<JoinLobby>(), hasLength(1));
     });

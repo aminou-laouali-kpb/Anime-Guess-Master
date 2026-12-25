@@ -9,7 +9,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 );
 
 // What the code really does with data, and nothing else. Keep it true when
-// socket.ts, the API's stats.ts, reports.ts or rate-limit.ts change.
+// socket.ts, the API's stats.ts, ledger.ts, reports.ts or rate-limit.ts change.
 export const PrivacyDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean) => void }> = ({ open, onOpenChange }) => (
   <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="sm:max-w-lg">
@@ -41,8 +41,9 @@ export const PrivacyDialog: React.FC<{ open: boolean; onOpenChange: (open: boole
           <p>
             Quand ils sont activés, le serveur enregistre pour chaque partie terminée contre une autre personne : les
             deux joueurs, le résultat, le mode et la date. Ton profil contient ton pseudo, ton score, tes victoires et
-            défaites, et une empreinte de ton code secret, pas le code lui-même. Le classement, avec les pseudos, est
-            public.
+            défaites, tes séries de victoires, et une empreinte de ton code secret, pas le code lui-même. Il a aussi un
+            solde d’Éclats, la monnaie de l’application mobile : chaque partie qui en rapporte, y compris contre
+            l’ordinateur, y ajoute une ligne datée. Le classement, avec les pseudos, est public.
           </p>
         </Section>
         <Section title="Signalements">

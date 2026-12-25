@@ -27,8 +27,8 @@ const kForceReconnectAfterBackground = Duration(seconds: 30);
 /// connexions) : Socket.IO ne réessaie pas dans ce cas.
 Duration refusedRetryDelay(int attempt) => Duration(seconds: min(60, 5 << min(attempt, 4)));
 
-/// Sans accusé de `leave_room` au bout de ce délai, on n'écarte plus rien.
-const kLeaveAckTimeout = Duration(seconds: 5);
+/// Sans accusé de `leave_room` au bout de ce délai, on le renvoie.
+const kLeaveRetryDelay = Duration(seconds: 5);
 
 /// Issue d'une vidéo regardée pendant une partie contre l'ordinateur.
 enum BotRewardResult { granted, noVideo, failed }
@@ -54,15 +54,16 @@ class GameController extends Notifier<GameState> {
   Completer<BotRewardStatus>? _botRewardAnswer;
   bool _botRewardBusy = false;
 
-  /// Demande d'entrée (file, salle, ordinateur) faite avant `state_sync` :
-  /// envoyée juste après, une seule fois.
+  /// Demande d'entrée (file, salle, ordinateur) faite avant `state_sync`, ou
+  /// avant l'accusé de `leave_room` : envoyée juste après, une seule fois.
   ClientEvent? _pendingEntry;
 
   /// Partie quittée sans connexion : à quitter aussi côté serveur au retour.
   bool _leftOffline = false;
 
   /// `leave_room` envoyés sans accusé : les événements de salle reçus d'ici là
-  /// concernent l'ancienne partie.
+  /// concernent l'ancienne partie. Sans accusé du tout, la connexion est morte
+  /// sans qu'on le sache encore : ne jamais supposer que le serveur est au courant.
   int _unackedLeaves = 0;
   Timer? _leaveTimer;
   Timer? _retryTimer;
@@ -124,28 +125,31 @@ class GameController extends Notifier<GameState> {
     final now = _now();
     switch (event) {
       case LeaveAcknowledgedEvent():
-        if (_unackedLeaves > 0 && --_unackedLeaves == 0) _leaveTimer?.cancel();
+        if (_unackedLeaves == 0 || --_unackedLeaves > 0) return;
+        _leaveTimer?.cancel();
+        _sendPendingEntry();
         return;
       case ConnectedEvent():
         _refusals = 0;
         _retryTimer?.cancel();
       case DisconnectedEvent():
+        // Le `leave_room` s'est peut-être perdu : à refaire au retour.
+        if (_unackedLeaves > 0) _leftOffline = true;
         _forgetLeaves();
       case ConnectErrorEvent(refused: true, appOutdated: false):
         _retryLater();
       case StateSyncEvent(:final room):
         _forgetLeaves();
-        final entry = _pendingEntry;
         final left = _leftOffline;
-        _pendingEntry = null;
         _leftOffline = false;
         // Une partie en cours, pas quittée, passe avant la demande.
-        final ongoing = !left && (room?.phase == RoomPhase.selection || room?.phase == RoomPhase.playing);
-        if ((entry != null && !ongoing) || (left && room != null)) {
+        if (!left && (room?.phase == RoomPhase.selection || room?.phase == RoomPhase.playing)) _pendingEntry = null;
+        final leaveFirst = left && room != null;
+        if (leaveFirst || _pendingEntry != null) {
           state = state.copyWith(synced: true);
           _track(previous, event, now);
-          // Le serveur quitte lui-même l'ancienne salle quand on en demande une autre.
-          entry == null ? _sendLeave() : _socket.send(entry);
+          // La demande part à l'accusé ; sans salle à quitter, tout de suite.
+          leaveFirst ? _sendLeave() : _sendPendingEntry();
           return;
         }
       default:
@@ -196,9 +200,19 @@ class GameController extends Notifier<GameState> {
 
   void _sendLeave() {
     _unackedLeaves++;
+    _postLeave();
+  }
+
+  void _postLeave() {
     _leaveTimer?.cancel();
-    _leaveTimer = Timer(kLeaveAckTimeout, _forgetLeaves);
+    _leaveTimer = Timer(kLeaveRetryDelay, _postLeave);
     _socket.send(const LeaveRoom());
+  }
+
+  void _sendPendingEntry() {
+    final entry = _pendingEntry;
+    _pendingEntry = null;
+    if (entry != null) _socket.send(entry);
   }
 
   void _forgetLeaves() {
@@ -215,7 +229,7 @@ class GameController extends Notifier<GameState> {
 
   /// Entre dans la file ou une salle, dès que le serveur a dit où on en est.
   void _enter(ClientEvent request) {
-    if (state.synced) {
+    if (state.synced && _unackedLeaves == 0) {
       _socket.send(request);
     } else {
       _pendingEntry = request;
@@ -452,10 +466,10 @@ class GameController extends Notifier<GameState> {
   /// Quitte la partie ou la file et revient à l'accueil.
   void leaveGame() {
     _leaveQueueAnalytics(fallbackBot: false);
-    if (state.synced) {
-      _sendLeave();
-    } else if (_pendingEntry != null) {
+    if (_pendingEntry != null) {
       _pendingEntry = null; // jamais partie : rien à quitter
+    } else if (state.synced) {
+      _sendLeave();
     } else {
       _leftOffline = true;
     }

@@ -22,7 +22,10 @@ String? inviteCodeFromUri(Uri uri) {
 String normalizeInviteInput(String input) {
   final link = RegExp(r'(?:[?&]code=|animewho://p/)([A-Za-z0-9]+)', caseSensitive: false).firstMatch(input)?.group(1);
   final code = _clean(link ?? input);
-  return code.length > kRoomCodeLength ? code.substring(0, kRoomCodeLength) : code;
+  if (code.length <= kRoomCodeLength) return code;
+  // Un message sans lien : le code y est un mot à part, en majuscules.
+  final word = RegExp('\\b[A-Z0-9]{$kRoomCodeLength}\\b').allMatches(input).lastOrNull?.group(0);
+  return word ?? code.substring(0, kRoomCodeLength);
 }
 
 String _clean(String raw) => raw.replaceAll(RegExp('[^A-Za-z0-9]'), '').toUpperCase();

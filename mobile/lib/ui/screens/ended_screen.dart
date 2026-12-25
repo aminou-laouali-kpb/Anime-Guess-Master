@@ -67,7 +67,8 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
     final isCancelled = game.isCancelled;
     final opponentName = game.opponentDisplayName;
     final myTime = game.turnMs[game.myPlayerId];
-    final theirTime = game.turnMs[game.opponent?.id];
+    // Pas par `game.opponent` : absent s'il a quitté la salle.
+    final theirTime = game.turnMs.entries.where((e) => e.key != game.myPlayerId).firstOrNull?.value;
     final showTimes = (isDraw || reason == GameOverReason.tiebreakTime) && myTime != null && theirTime != null;
     final opponentCharacter = game.revealedOpponentCharacter;
     final hasFreeAnswersFromOpponent =

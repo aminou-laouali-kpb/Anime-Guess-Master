@@ -24,7 +24,7 @@ export interface LiveReaction {
 
 const MUTE_KEY = "anime_who_mute_reactions";
 const REACTION_LIFETIME_MS = 2600;
-const LEAVE_ACK_TIMEOUT_MS = 2500;
+const LEAVE_RETRY_MS = 5000;
 
 interface Link {
   synced: boolean; // connected, and the server said where we stand (state_sync)
@@ -128,17 +128,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [link]);
 
   // Tells the server we left. Until its ack, whatever it sends is about the
-  // room we just left, and a new game waits.
+  // room we just left, and a new game waits. No ack at all means a dead
+  // connection not noticed yet (onDisconnect takes over) or a message dropped
+  // by the flood limiter (sent again): never assume the server knows.
   const leaveOnServer = useCallback(() => {
     const leaving = {};
     link.leaving = leaving;
-    const done = () => {
+    const send = () => {
       if (link.leaving !== leaving) return;
-      link.leaving = null;
-      runPendingStart();
+      socket.emit("leave_room", () => {
+        if (link.leaving !== leaving) return;
+        link.leaving = null;
+        runPendingStart();
+      });
+      setTimeout(send, LEAVE_RETRY_MS);
     };
-    socket.emit("leave_room", done);
-    setTimeout(done, LEAVE_ACK_TIMEOUT_MS); // an older server doesn't answer
+    send();
   }, [link, runPendingStart]);
 
   // Starts a game now or, when the server isn't ready to hear it, as soon as
