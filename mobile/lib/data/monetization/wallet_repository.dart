@@ -9,21 +9,12 @@ import '../../domain/monetization/wallet.dart';
 import '../api/account_api.dart';
 import '../storage/key_value_store.dart';
 
-/// Ce que l'implémentation sait faire (le serveur n'a pas encore tout,
-/// voir docs/mobile/SERVER_CHANGES.md §6 « Prochaines étapes »).
+/// Ce que l'implémentation sait faire.
 class WalletCapabilities {
   const WalletCapabilities({
-    required this.gameRewards,
-    required this.freeDailyChest,
     required this.cosmetics,
     required this.serverBacked,
   });
-
-  /// Éclats de fin de partie (et donc « Doubler mes Éclats »).
-  final bool gameRewards;
-
-  /// Coffre quotidien gratuit (le coffre BONUS par vidéo passe par les ad-offers).
-  final bool freeDailyChest;
 
   /// Catalogue cosmétique, achat en Éclats, équipement.
   final bool cosmetics;
@@ -39,15 +30,16 @@ abstract class WalletRepository {
 
   Future<WalletState> fetch();
 
-  /// Éclats d'une partie terminée. [ref] identifie la partie (idempotence).
+  /// Éclats d'une partie terminée, sans serveur seulement (sinon `shards_earned`).
+  /// [ref] identifie la partie (idempotence) ; [won] : gagnée ou égalité.
   Future<WalletState> creditGame({required String ref, required RoomMode? mode, required bool won, required DateTime now});
 
   /// Ouvre le coffre gratuit du jour. null si déjà ouvert ou non pris en charge.
   Future<({WalletState wallet, int reward, int streakDay})?> claimDailyChest(DateTime now);
 
   /// Avant une vidéo récompensée : nonce + options SSV. null si plafond atteint
-  /// ou emplacement non pris en charge.
-  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount});
+  /// ou emplacement non pris en charge. [gameRef] : partie dont on double le gain.
+  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount, String? gameRef});
 
   /// Après `onUserEarnedReward`. `reward` vaut 0 si le serveur n'a pas encore
   /// reçu la vérification AdMob (elle sera créditée plus tard, jamais perdue).
@@ -77,7 +69,7 @@ class LocalWalletRepository implements WalletRepository {
 
   @override
   WalletCapabilities get capabilities =>
-      const WalletCapabilities(gameRewards: true, freeDailyChest: true, cosmetics: false, serverBacked: false);
+      const WalletCapabilities(cosmetics: false, serverBacked: false);
 
   WalletState _read() {
     final raw = _store.getString(StoreKeys.wallet);
@@ -133,7 +125,7 @@ class LocalWalletRepository implements WalletRepository {
       _write(_read().copyWith(bonusChestDay: dayKey(now)));
 
   @override
-  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount}) async => AdOffer(
+  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount, String? gameRef}) async => AdOffer(
         nonce: 'local-${++_nonceSeq}',
         rewardKey: placement.id,
         amount: amount,
@@ -186,9 +178,8 @@ class LocalWalletRepository implements WalletRepository {
   Future<void> deleteAccount() => _store.remove(StoreKeys.wallet);
 }
 
-/// Implémentation SERVEUR : solde, droits, inventaire et récompenses vidéo
-/// viennent du serveur (source de vérité). Le coffre gratuit et les Éclats de
-/// fin de partie n'existent pas encore côté serveur (§6) : non proposés.
+/// Implémentation SERVEUR : solde, droits, inventaire, coffre et récompenses
+/// vidéo viennent du serveur (source de vérité).
 class ServerWalletRepository implements WalletRepository {
   ServerWalletRepository(this._api, this._local);
 
@@ -203,7 +194,7 @@ class ServerWalletRepository implements WalletRepository {
 
   @override
   WalletCapabilities get capabilities =>
-      const WalletCapabilities(gameRewards: false, freeDailyChest: false, cosmetics: true, serverBacked: true);
+      const WalletCapabilities(cosmetics: true, serverBacked: true);
 
   Future<WalletState> _merge(AccountSnapshot a) async {
     final local = await _local.fetch();
@@ -213,35 +204,47 @@ class ServerWalletRepository implements WalletRepository {
       ownedProducts: a.ownedProductIds,
       inventory: a.inventory,
       equipped: a.equipped,
+      serverChest: a.dailyChest,
+      // Dernier jour de série ouvert.
+      chestStreak: switch (a.dailyChest) {
+        null => null,
+        final chest => chest.available ? chest.streakDay - 1 : chest.streakDay,
+      },
     );
   }
 
   @override
   Future<WalletState> fetch() async => _merge(await _api.account());
 
-  // TODO(serveur §6) : Éclats de fin de partie crédités par recordGame.
+  /// Le serveur crédite lui-même la partie (`shards_earned`).
   @override
   Future<WalletState> creditGame({required String ref, required RoomMode? mode, required bool won, required DateTime now}) =>
       fetch();
 
-  // TODO(serveur §6) : coffre quotidien gratuit.
   @override
-  Future<({WalletState wallet, int reward, int streakDay})?> claimDailyChest(DateTime now) async => null;
+  Future<({WalletState wallet, int reward, int streakDay})?> claimDailyChest(DateTime now) async {
+    final opened = await _api.openDailyChest();
+    if (opened == null) return null;
+    return (wallet: await fetch(), reward: opened.reward, streakDay: opened.streakDay);
+  }
 
   static String? rewardKeyFor(AdPlacement p) => switch (p) {
         AdPlacement.rwFreeShards => 'free_shards',
         AdPlacement.rwDailyChest => 'daily_chest',
+        AdPlacement.rwDoubleShards => 'double_shards',
+        AdPlacement.rwBotHint => 'bot_hint',
+        AdPlacement.rwBotExtraLife => 'bot_extra_life',
         _ => null,
       };
 
   @override
-  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount}) async {
+  Future<AdOffer?> prepareAdReward(AdPlacement placement, {required int amount, String? gameRef}) async {
     final key = rewardKeyFor(placement);
     if (key == null) return null;
     try {
-      return await _api.createAdOffer(adUnit: placement.id, rewardKey: key);
-    } on AccountApiException {
-      return null; // 429 daily_cap_reached, 503… → bouton grisé
+      return await _api.createAdOffer(adUnit: placement.id, rewardKey: key, gameRef: gameRef);
+    } catch (_) {
+      return null; // 429 daily_cap_reached, 409 already_doubled, hors ligne… → bouton grisé
     }
   }
 

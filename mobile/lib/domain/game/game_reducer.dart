@@ -25,6 +25,10 @@ enum NoticeKind {
   reportSent,
   reportLimit,
   playerBlocked,
+  lastChanceMine,
+  lastChanceOpponent,
+  hintGranted,
+  extraLifeGranted,
 }
 
 enum NoticeSeverity { info, success, warning, error }
@@ -80,10 +84,24 @@ class ExpireReaction extends GameEffect {
 /// Une partie vient de se terminer EN DIRECT (pas une fin restaurée après
 /// reconnexion) : sert aux Éclats, à la pub et aux analytics.
 class GameFinished extends GameEffect {
-  const GameFinished({required this.won, required this.reason, required this.mode});
+  const GameFinished({required this.won, this.draw = false, required this.reason, required this.mode});
   final bool won;
+  final bool draw;
   final GameOverReason reason;
   final RoomMode? mode;
+}
+
+/// Le serveur a crédité les Éclats de la partie.
+class CreditShards extends GameEffect {
+  const CreditShards(this.event);
+  final ShardsEarnedEvent event;
+}
+
+/// Réponse du serveur à une récompense vidéo utilisée en partie.
+class BotRewardAnswered extends GameEffect {
+  const BotRewardAnswered(this.kind, this.status);
+  final BotRewardKind kind;
+  final BotRewardStatus status;
 }
 
 /// Une partie (manche) commence : file d'attente → sélection, ou revanche.
@@ -278,11 +296,53 @@ GameReduction reduceGameEvent(
         pendingQuestion: null,
         awaitingAnswerFor: null,
         rematchRequestedBy: null,
+        lastChanceFor: null,
+        extraLifePending: false,
+        turnMs: event.turnMs,
       );
       return GameReduction(next, [
         if (s.phase != GamePhase.ended)
-          GameFinished(won: event.winnerId == s.myPlayerId, reason: event.reason, mode: s.roomMode),
+          GameFinished(
+            won: event.winnerId != null && event.winnerId == s.myPlayerId,
+            draw: event.winnerId == null,
+            reason: event.reason,
+            mode: s.roomMode,
+          ),
       ]);
+
+    case LastChanceEvent(:final playerId):
+      final mine = playerId == s.myPlayerId;
+      return GameReduction(s.copyWith(lastChanceFor: playerId, currentTurnId: playerId), [
+        ShowNotice(mine
+            ? notice(NoticeKind.lastChanceMine, NoticeSeverity.warning)
+            : notice(NoticeKind.lastChanceOpponent, NoticeSeverity.success)),
+      ]);
+
+    case ShardsEarnedEvent():
+      return GameReduction(s, [CreditShards(event)]);
+
+    case ExtraLifeOfferEvent():
+      return only(s.copyWith(extraLifePending: true));
+
+    case BotRewardEvent(:final kind, :final status):
+      final answered = BotRewardAnswered(kind, status);
+      if (status != BotRewardStatus.granted) return GameReduction(s, [answered]);
+      if (kind == BotRewardKind.hint) {
+        return GameReduction(
+          s.copyWith(
+            myEliminatedIds: {...s.myEliminatedIds, ...event.eliminatedIds}.toList(),
+            botHintsUsed: s.botHintsUsed + 1,
+          ),
+          [answered, ShowNotice(notice(NoticeKind.hintGranted, NoticeSeverity.success, number: event.eliminatedIds.length))],
+        );
+      }
+      return GameReduction(
+        s.copyWith(
+          extraLifePending: false,
+          players: [for (final p in s.players) p.id == s.myPlayerId ? p.copyWith(lives: event.lives ?? 1) : p],
+        ),
+        [answered, ShowNotice(notice(NoticeKind.extraLifeGranted, NoticeSeverity.success))],
+      );
 
     case OpponentDisconnectedEvent(:final graceSeconds):
       return GameReduction(s.copyWith(opponentConnected: false), [
@@ -303,6 +363,8 @@ GameReduction reduceGameEvent(
             phase: GamePhase.ended,
             gameOverReason: GameOverReason.opponentLeft,
             winnerId: s.myPlayerId,
+            lastChanceFor: null,
+            extraLifePending: false,
           ),
           [
             ShowNotice(notice(NoticeKind.opponentLeftGame, NoticeSeverity.error)),
@@ -372,6 +434,10 @@ GameState startNewRound(GameState s, List<PlayerState> players, List<Character> 
       gameOverReason: null,
       revealedOpponentCharacterId: null,
       rematchRequestedBy: null,
+      lastChanceFor: null,
+      extraLifePending: false,
+      botHintsUsed: 0,
+      turnMs: const {},
     );
 
 const Map<RoomPhase, GamePhase> _snapshotPhases = {
@@ -402,5 +468,7 @@ GameState applySnapshot(GameState s, RoomSnapshot room, DateTime now) => s.copyW
       gameOverReason: room.gameOverReason,
       revealedOpponentCharacterId: room.opponentCharacterId,
       rematchRequestedBy: room.rematchRequestedBy,
+      lastChanceFor: room.lastChanceFor,
+      extraLifePending: room.extraLifePending,
       timer: TurnTimer.fromPayload(room.timer, now),
     );

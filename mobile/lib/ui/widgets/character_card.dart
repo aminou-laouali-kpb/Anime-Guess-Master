@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/providers.dart';
 import '../../domain/models/character.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/trait_labels.dart';
@@ -25,18 +27,19 @@ String initialsOf(String name) {
 /// Portrait du personnage. Les images viennent du serveur (`imageUrl`) et sont
 /// mises en cache ; pendant le chargement ou sans image : initiales sur un
 /// dégradé propre au personnage.
-class Portrait extends StatelessWidget {
+class Portrait extends ConsumerWidget {
   const Portrait({super.key, required this.character, this.compact = true});
   final Character character;
   final bool compact;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final fallback = _InitialsPortrait(character: character, compact: compact);
     final url = character.imageUrl;
     if (url == null) return fallback;
     return CachedNetworkImage(
-      imageUrl: url,
+      // Le serveur envoie un chemin relatif pour les portraits qu'il héberge.
+      imageUrl: Uri.parse(ref.watch(appConfigProvider).apiBaseUrl).resolve(url).toString(),
       fit: BoxFit.cover,
       alignment: Alignment.topCenter,
       fadeInDuration: const Duration(milliseconds: 150),

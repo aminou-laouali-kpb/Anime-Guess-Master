@@ -22,6 +22,9 @@ const kReactionLifetime = Duration(milliseconds: 2600);
 /// retour même si elle semble ouverte (iOS laisse des sockets « zombies »).
 const kForceReconnectAfterBackground = Duration(seconds: 30);
 
+/// Issue d'une vidéo regardée pendant une partie contre l'ordinateur.
+enum BotRewardResult { granted, noVideo, failed }
+
 /// Contrôleur de jeu : relie la connexion temps réel, le réducteur pur
 /// (`reduceGameEvent`) et le stockage local (jeton de session). Équivalent du
 /// `GameProvider` du client web.
@@ -40,6 +43,13 @@ class GameController extends Notifier<GameState> {
   DateTime? _disconnectedAt;
   BotLevel? _botLevel;
   int _round = 0;
+  Completer<BotRewardStatus>? _botRewardAnswer;
+  bool _botRewardBusy = false;
+
+  /// Attente entre deux demandes tant qu'AdMob n'a pas confirmé la vidéo.
+  Duration botRewardRetryDelay = const Duration(milliseconds: 2500);
+  static const _botRewardAttempts = 12;
+  static const _botRewardAnswerTimeout = Duration(seconds: 6);
 
   /// Messages à afficher (toasts). L'interface les traduit.
   Stream<GameNotice> get notices => _notices.stream;
@@ -126,14 +136,21 @@ class GameController extends Notifier<GameState> {
           _queueJoinedAt = null;
         }
         if (mode != RoomMode.bot) _botLevel = null;
-      case GameFinished(:final won, :final reason, :final mode):
+      case CreditShards(:final event):
+        ref
+            .read(monetizationControllerProvider.notifier)
+            .onShardsEarned(event, showReward: state.phase == GamePhase.ended);
+      case BotRewardAnswered(:final status):
+        final waiting = _botRewardAnswer;
+        if (waiting != null && !waiting.isCompleted) waiting.complete(status);
+      case GameFinished(:final won, :final draw, :final reason, :final mode):
         final started = _roundStartedAt;
         lastGameDuration = started == null ? null : now.difference(started);
         _roundStartedAt = null;
         final myId = previous.myPlayerId;
         _analytics.logEvent(AnalyticsEvents.gameEnd, {
           'mode': mode?.name,
-          'result': won ? 'win' : 'loss',
+          'result': draw ? 'draw' : (won ? 'win' : 'loss'),
           'reason': reason.wire,
           'duration_s': lastGameDuration?.inSeconds,
           'questions': previous.gameLog.whereType<QnaEntry>().where((e) => e.askerId == myId).length,
@@ -142,6 +159,7 @@ class GameController extends Notifier<GameState> {
               gameRef: '${previous.roomCode}:$_round:$myId',
               mode: mode,
               won: won,
+              draw: draw,
             ));
     }
   }
@@ -219,8 +237,54 @@ class GameController extends Notifier<GameState> {
     _leaveQueueAnalytics(fallbackBot: true);
     _botLevel = level;
     state = state.resetGame();
-    _socket.send(PlayVsBot(state.myName, level));
+    final canContinue = ref.read(monetizationControllerProvider.notifier).botRewardAvailable(BotRewardKind.extraLife);
+    _socket.send(PlayVsBot(state.myName, level, extraLife: canContinue));
   }
+
+  // ── Vidéos contre l'ordinateur ───────────────────────────────────────────
+
+  bool get canUseBotHint {
+    final m = ref.read(monetizationControllerProvider.notifier);
+    return state.vsBot &&
+        state.phase == GamePhase.playing &&
+        state.lastChanceFor == null &&
+        !state.extraLifePending &&
+        state.botHintsUsed < m.botHintsPerGame &&
+        m.botRewardAvailable(BotRewardKind.hint);
+  }
+
+  /// Vidéo (chronos arrêtés), puis récompense demandée au serveur jusqu'à ce
+  /// qu'AdMob lui ait confirmé la vidéo.
+  Future<BotRewardResult> watchForBotReward(BotRewardKind kind) async {
+    if (_botRewardBusy) return BotRewardResult.failed;
+    _botRewardBusy = true;
+    final round = _round;
+    final room = state.roomCode;
+    bool sameGame() => state.roomCode == room && _round == round && state.phase == GamePhase.playing;
+    try {
+      final nonce = await ref.read(monetizationControllerProvider.notifier).watchBotRewardVideo(
+            kind,
+            onVideoStart: () => _socket.send(const BotAdPause()),
+            onVideoEnd: () => _socket.send(const BotAdResume()),
+          );
+      if (nonce == null) return BotRewardResult.noVideo;
+      for (var i = 0; i < _botRewardAttempts && sameGame(); i++) {
+        final answer = _botRewardAnswer = Completer<BotRewardStatus>();
+        _socket.send(UseBotReward(kind, nonce));
+        final status =
+            await answer.future.timeout(_botRewardAnswerTimeout, onTimeout: () => BotRewardStatus.pending);
+        if (status == BotRewardStatus.granted) return BotRewardResult.granted;
+        if (status == BotRewardStatus.refused) break;
+        await Future<void>.delayed(botRewardRetryDelay);
+      }
+      return BotRewardResult.failed;
+    } finally {
+      _botRewardAnswer = null;
+      _botRewardBusy = false;
+    }
+  }
+
+  void declineExtraLife() => _socket.send(const DeclineExtraLife());
 
   void selectCharacter(String id) {
     state = state.copyWith(myCharacterId: id);

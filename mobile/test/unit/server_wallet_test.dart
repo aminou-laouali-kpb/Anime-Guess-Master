@@ -21,6 +21,7 @@ class FakeServer {
   int pendingClaims = 1;
   bool capReached = false;
   bool deleted = false;
+  bool chestAvailable = true;
   final inventory = <String>{};
 
   http.Response json(Object body, [int status = 200]) =>
@@ -36,6 +37,7 @@ class FakeServer {
         ],
         'inventory': inventory.toList(),
         'equipped': {'card_back': 'card_back_neon'},
+        'dailyChest': {'available': chestAvailable, 'streakDay': 3, 'reward': 30},
       };
 
   late final client = MockClient((req) async {
@@ -66,6 +68,11 @@ class FakeServer {
         return json(account());
       case 'POST /api/me/sync-purchases':
         return json({'error': 'sync_not_configured'}, 503);
+      case 'POST /api/me/daily-chest':
+        if (!chestAvailable) return json({'error': 'already_opened'}, 409);
+        chestAvailable = false;
+        balance += 30;
+        return json({'reward': 30, 'streakDay': 3, 'shardsBalance': balance});
       case 'POST /api/me/ad-offers':
         if (capReached) return json({'error': 'daily_cap_reached'}, 429);
         final body = jsonDecode(req.body) as Map;
@@ -125,8 +132,9 @@ void main() {
     expect(w.equipped['card_back'], 'card_back_neon');
     expect(repo.capabilities.serverBacked, isTrue);
 
-    expect(await repo.prepareAdReward(AdPlacement.rwDoubleShards, amount: 10), isNull,
-        reason: 'pas encore géré par le serveur');
+    expect(await repo.prepareAdReward(AdPlacement.rwDoubleShards, amount: 10, gameRef: 'g-9'), isNotNull);
+    expect(jsonDecode(server.requests.last.body),
+        {'adUnit': 'rw_double_shards', 'rewardKey': 'double_shards', 'gameRef': 'g-9'});
     final offer = (await repo.prepareAdReward(AdPlacement.rwFreeShards, amount: 30))!;
     expect(offer.ssvCustomData, 'n1');
     final claimed = await repo.claimAdReward(AdPlacement.rwFreeShards, offer, now: DateTime(2027));

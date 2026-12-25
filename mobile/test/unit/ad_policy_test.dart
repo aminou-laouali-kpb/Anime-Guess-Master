@@ -161,9 +161,10 @@ void main() {
       expect(policy.rewarded(h, AdPlacement.rwFreeShards, now: later, screen: AdScreen.playing).allowed, isFalse);
       expect(policy.rewarded(h, AdPlacement.rwBotHint, now: later, screen: AdScreen.playing).skipReason,
           RewardedSkipReason.wrongScreen);
-      // Contre l'ordinateur : prévu mais en attente des événements serveur.
-      expect(policy.rewarded(h, AdPlacement.rwBotHint, now: later, screen: AdScreen.playing, vsBot: true).skipReason,
-          RewardedSkipReason.notAvailableYet);
+      // Contre l'ordinateur seulement : indice et vie supplémentaire.
+      expect(policy.rewarded(h, AdPlacement.rwBotHint, now: later, screen: AdScreen.playing, vsBot: true).allowed, isTrue);
+      expect(policy.rewarded(h, AdPlacement.rwFreeShards, now: later, screen: AdScreen.playing, vsBot: true).allowed,
+          isFalse);
     });
   });
 

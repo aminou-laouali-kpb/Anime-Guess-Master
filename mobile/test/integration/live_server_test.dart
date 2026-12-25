@@ -28,6 +28,7 @@ import 'package:animewho/domain/models/character.dart';
 import 'package:animewho/domain/models/protocol_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 final String? liveUrl = Platform.environment['ANIMEWHO_LIVE_URL'];
 
@@ -86,6 +87,10 @@ void main() {
     final cast = await api.characters();
     expect(cast.length, greaterThanOrEqualTo(24));
     expect(cast.every((c) => c.id.isNotEmpty && c.name.isNotEmpty), isTrue);
+    // Portraits hébergés par le serveur : chemin relatif, à résoudre.
+    final portrait = await http.get(Uri.parse(liveUrl!).resolve(cast.first.imageUrl!));
+    expect(portrait.statusCode, 200);
+    expect(portrait.headers['content-type'], 'image/webp');
   }, skip: liveUrl == null ? 'ANIMEWHO_LIVE_URL non défini' : false);
 
   test('routes compte : config publique ; sans base, le portefeuille reste local', () async {
@@ -104,7 +109,15 @@ void main() {
     await m.startup();
     final state = c.read(monetizationControllerProvider);
     expect(state.capabilities.serverBacked, config.feature('wallet'));
-    if (config.feature('wallet')) expect(state.playerId, isNotNull);
+    if (config.feature('wallet')) {
+      expect(state.playerId, isNotNull);
+      // Coffre quotidien : une fois par jour, jour 1 de la série.
+      expect(m.canClaimDailyChest, isTrue);
+      expect(await m.claimDailyChest(), (reward: 20, streakDay: 1));
+      expect(c.read(monetizationControllerProvider).wallet.balance, 20);
+      expect(m.canClaimDailyChest, isFalse);
+      expect(await m.claimDailyChest(), isNull);
+    }
   }, skip: liveUrl == null ? 'ANIMEWHO_LIVE_URL non défini' : false);
 
   test('partie complète contre l’ordinateur, avec coupure/reconnexion et revanche', () async {
@@ -118,6 +131,8 @@ void main() {
     expect(sessionToken, isNotNull, reason: 'jeton de session persisté');
     final myId = c.read(gameControllerProvider).myPlayerId;
 
+    final m = c.read(monetizationControllerProvider.notifier);
+    await m.startup();
     controller.setMyName('Testeur Flutter');
     controller.playVsBot(BotLevel.easy);
     await waitFor(c, (s) => s.phase == GamePhase.selection && s.characters.length == 24, what: 'sélection');
@@ -202,7 +217,7 @@ void main() {
 
     final ended = c.read(gameControllerProvider);
     expect(ended.phase, GamePhase.ended);
-    expect(ended.winnerId, isNotNull);
+    expect(ended.winnerId, ended.isDraw ? isNull : isNotNull);
     expect(ended.gameOverReason, isNotNull);
     expect(ended.revealedOpponentCharacter, isNotNull, reason: 'secret de l’ordinateur révélé à la fin');
     expect(reconnected, isTrue);
@@ -210,6 +225,18 @@ void main() {
     print('Partie terminée : ${ended.isWinner ? 'VICTOIRE' : 'défaite'} '
         '(${ended.gameOverReason!.wire}), $questions question(s), $guesses tentative(s), '
         'secret de l’ordinateur : ${ended.revealedOpponentCharacter!.name}');
+
+    // Éclats de la partie, crédités par le serveur (5 contre l'ordinateur).
+    if (m.serverBacked) {
+      final giveUp = DateTime.now().add(const Duration(seconds: 5));
+      while (c.read(monetizationControllerProvider).lastGameReward == null && DateTime.now().isBefore(giveUp)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      final reward = c.read(monetizationControllerProvider).lastGameReward;
+      expect(reward?.amount, 5);
+      expect(reward?.gameRef, isNotEmpty);
+      expect(c.read(monetizationControllerProvider).wallet.balance, 5);
+    }
 
     // Revanche : l'ordinateur accepte toujours.
     controller.requestRematch();

@@ -29,7 +29,7 @@ class TraitLabels {
       },
       VerifiableAttribute.eyeColor: {
         'blue': 'bleus', 'red': 'rouges', 'dark': 'sombres', 'gray': 'gris', 'black': 'noirs',
-        'brown': 'marron', 'green': 'verts', 'yellow': 'jaunes', 'violet': 'violets',
+        'brown': 'marron', 'green': 'verts', 'yellow': 'jaunes', 'violet': 'violets', 'purple': 'violets',
         'gold': 'dorés', 'golden': 'dorés', 'amber': 'ambrés', 'pale green': 'vert pâle',
         'white': 'blancs', 'teal': 'bleu-vert', 'dark red': 'rouge foncé', 'pink': 'roses',
         'heterochromia': 'vairons',
@@ -40,16 +40,16 @@ class TraitLabels {
         'human': 'humain', 'demon': 'démon', 'alien': 'extraterrestre',
         'android': 'androïde', 'immortal': 'immortel',
         'half-elf': 'demi-elfe', 'devil': 'diable', 'ghoul': 'goule', 'elf': 'elfe',
-        'yokai': 'yokai', 'spirit': 'esprit', 'robot': 'robot', 'cyborg': 'cyborg',
+        'yokai': 'yokai', 'spirit': 'esprit', 'beastkin': 'hybride animal', 'merfolk': 'peuple marin', 'robot': 'robot', 'cyborg': 'cyborg',
       },
       VerifiableAttribute.gender: {'male': 'homme', 'female': 'femme'},
       VerifiableAttribute.alignment: {
         'hero': 'héros', 'villain': 'méchant', 'antihero': 'anti-héros', 'neutral': 'neutre',
       },
       VerifiableAttribute.role: {'main': 'principal', 'secondary': 'secondaire'},
-      VerifiableAttribute.ageRange: {'child': 'enfant', 'teen': 'ado', 'adult': 'adulte'},
+      VerifiableAttribute.ageRange: {'child': 'enfant', 'teen': 'ado', 'adult': 'adulte', 'elder': 'personne âgée'},
     },
-    {'child': 'un enfant', 'teen': 'un ado', 'adult': 'un adulte'},
+    {'child': 'un enfant', 'teen': 'un ado', 'adult': 'un adulte', 'elder': 'une personne âgée'},
     {'hero': 'un héros', 'villain': 'un méchant', 'antihero': 'un anti-héros', 'neutral': 'neutre'},
   );
 

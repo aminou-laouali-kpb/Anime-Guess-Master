@@ -49,6 +49,27 @@ class RegisteredProfile {
       );
 }
 
+/// Coffre quotidien gratuit vu par le serveur.
+class ServerDailyChest {
+  const ServerDailyChest({required this.available, required this.streakDay, required this.reward});
+  final bool available;
+
+  /// Jour de série (1 à 7) du coffre d'aujourd'hui, ouvert ou non.
+  final int streakDay;
+  final int reward;
+
+  static ServerDailyChest? fromJson(Object? raw) => raw is! Map
+      ? null
+      : ServerDailyChest(
+          available: raw['available'] == true,
+          streakDay: (raw['streakDay'] as num?)?.toInt() ?? 1,
+          reward: (raw['reward'] as num?)?.toInt() ?? 0,
+        );
+}
+
+/// `POST /api/me/daily-chest`
+typedef ChestOpening = ({int reward, int streakDay, int shardsBalance});
+
 /// `GET /api/me/entitlements` (schéma `Account`).
 class AccountSnapshot {
   const AccountSnapshot({
@@ -60,6 +81,7 @@ class AccountSnapshot {
     required this.ownedProductIds,
     required this.inventory,
     required this.equipped,
+    this.dailyChest,
   });
 
   final String playerId;
@@ -74,6 +96,7 @@ class AccountSnapshot {
 
   /// Emplacement → objet équipé.
   final Map<String, String> equipped;
+  final ServerDailyChest? dailyChest;
 
   factory AccountSnapshot.fromJson(Map<String, dynamic> json) {
     final ents = (json['entitlements'] as List? ?? const []).whereType<Map>();
@@ -87,6 +110,7 @@ class AccountSnapshot {
       ownedProductIds: {for (final e in ents) if (e['productId'] is String) e['productId'] as String},
       inventory: {...(json['inventory'] as List? ?? const []).whereType<String>()},
       equipped: eq is Map ? {for (final e in eq.entries) if (e.value is String) '${e.key}': e.value as String} : const {},
+      dailyChest: ServerDailyChest.fromJson(json['dailyChest']),
     );
   }
 }

@@ -39,7 +39,7 @@ enum InterstitialSkipReason {
   recentRewarded,
 }
 
-enum RewardedSkipReason { wrongScreen, totalDailyCap, placementDailyCap, notAvailableYet }
+enum RewardedSkipReason { wrongScreen, totalDailyCap, placementDailyCap }
 
 class InterstitialDecision {
   const InterstitialDecision.show() : skipReason = null;
@@ -338,11 +338,10 @@ class AdPolicy {
     final h = history.rolledTo(now);
     if (placement.format != AdFormat.rewarded) return const RewardedDecision.denied(RewardedSkipReason.wrongScreen);
     if (placement == AdPlacement.rwBotHint || placement == AdPlacement.rwBotExtraLife) {
-      // TODO(serveur) : nécessite `use_bot_hint` / `use_bot_extra_life`.
       if (!vsBot) return const RewardedDecision.denied(RewardedSkipReason.wrongScreen);
-      return const RewardedDecision.denied(RewardedSkipReason.notAvailableYet);
+    } else if (adFreeScreens.contains(screen)) {
+      return const RewardedDecision.denied(RewardedSkipReason.wrongScreen);
     }
-    if (adFreeScreens.contains(screen)) return const RewardedDecision.denied(RewardedSkipReason.wrongScreen);
     if (h.rewardedToday >= config.rwTotalDailyCap) {
       return const RewardedDecision.denied(RewardedSkipReason.totalDailyCap);
     }

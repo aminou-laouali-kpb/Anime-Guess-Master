@@ -65,6 +65,37 @@ void main() {
     expect(find.byKey(const ValueKey('fake-banner-ban_queue')), findsOneWidget);
   });
 
+  testWidgets('égalité : titre, explication et temps de chacun', (tester) async {
+    final h = await pumpApp(tester, stored: {StoreKeys.playerName: 'Moi'});
+    await startGame(tester, h);
+    h.socket.receive('last_chance', {'playerId': 'me'});
+    await tester.pump();
+    expect(find.text('DERNIÈRE CHANCE : DEVINE !'), findsOneWidget);
+    FilledButton button(String key) => tester.widget<FilledButton>(find.byKey(Key(key)));
+    expect(button('ask-button').onPressed, isNull, reason: 'on ne peut plus que deviner');
+    expect(button('guess-button').onPressed, isNotNull);
+    h.socket.receive('game_over', {
+      'winnerId': null, 'reason': 'draw', 'opponentCharacterId': 'c2', 'turnMs': {'me': 61200, 'opp': 61900},
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('ÉGALITÉ !'), findsOneWidget);
+    expect(find.text('Ton temps : 61 s · Adversaire : 62 s'), findsOneWidget);
+  });
+
+  testWidgets('dernière vie contre l’ordinateur : proposition, puis refus', (tester) async {
+    final h = await pumpApp(tester, stored: {StoreKeys.playerName: 'Moi'});
+    await startGame(tester, h, mode: 'bot');
+    h.socket.receive('extra_life_offer', {'seconds': 90});
+    await tester.pump();
+    expect(find.byKey(const Key('extra-life')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('extra-life-decline')));
+    expect(h.socket.sentOf<DeclineExtraLife>(), hasLength(1));
+    h.socket.receive('bot_reward', {'kind': 'extra_life', 'status': 'granted', 'lives': 1});
+    await tester.pump();
+    expect(find.byKey(const Key('extra-life')), findsNothing);
+  });
+
   testWidgets('partie privée : le code de la salle s’affiche', (tester) async {
     final h = await pumpApp(tester, stored: {StoreKeys.playerName: 'Moi'});
     await tester.tap(find.text('Créer une partie privée'));

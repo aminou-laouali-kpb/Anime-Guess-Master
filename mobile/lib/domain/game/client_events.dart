@@ -31,13 +31,16 @@ class CreateRoom extends ClientEvent {
 }
 
 class PlayVsBot extends ClientEvent {
-  const PlayVsBot(this.playerName, this.level);
+  const PlayVsBot(this.playerName, this.level, {this.extraLife = false});
   final String playerName;
   final BotLevel level;
+
+  /// L'app peut proposer une vie supplémentaire en vidéo (`extra_life_offer`).
+  final bool extraLife;
   @override
   String get name => 'play_vs_bot';
   @override
-  Map<String, dynamic> get payload => {'name': playerName, 'level': level.name};
+  Map<String, dynamic> get payload => {'name': playerName, 'level': level.name, if (extraLife) 'extraLife': true};
 }
 
 class JoinRoom extends ClientEvent {
@@ -136,6 +139,37 @@ class React extends ClientEvent {
   String get name => 'react';
   @override
   Map<String, dynamic> get payload => {'emoji': emoji};
+}
+
+/// Utilise une vidéo regardée (nonce de `POST /api/me/ad-offers`) contre l'ordinateur.
+class UseBotReward extends ClientEvent {
+  const UseBotReward(this.kind, this.nonce);
+  final BotRewardKind kind;
+  final String nonce;
+  @override
+  String get name => kind == BotRewardKind.hint ? 'use_bot_hint' : 'use_bot_extra_life';
+  @override
+  Map<String, dynamic> get payload => {'nonce': nonce};
+}
+
+/// Refuse la vie supplémentaire : la partie est perdue.
+class DeclineExtraLife extends ClientEvent {
+  const DeclineExtraLife();
+  @override
+  String get name => 'decline_extra_life';
+}
+
+/// Arrête les chronos pendant une vidéo (60 s au plus, 2 fois par partie).
+class BotAdPause extends ClientEvent {
+  const BotAdPause();
+  @override
+  String get name => 'bot_ad_pause';
+}
+
+class BotAdResume extends ClientEvent {
+  const BotAdResume();
+  @override
+  String get name => 'bot_ad_resume';
 }
 
 /// Motifs de signalement acceptés par le serveur (`report_player`).

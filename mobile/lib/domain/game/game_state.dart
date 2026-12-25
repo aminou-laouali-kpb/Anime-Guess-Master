@@ -67,6 +67,10 @@ class GameState {
     this.gameOverReason,
     this.revealedOpponentCharacterId,
     this.rematchRequestedBy,
+    this.lastChanceFor,
+    this.extraLifePending = false,
+    this.botHintsUsed = 0,
+    this.turnMs = const {},
     this.timer,
     this.reactions = const [],
     this.reactionsMuted = false,
@@ -107,6 +111,16 @@ class GameState {
   final GameOverReason? gameOverReason;
   final String? revealedOpponentCharacterId;
   final String? rematchRequestedBy;
+
+  /// Joueur qui a droit à un dernier pronostic (l'autre a déjà trouvé).
+  final String? lastChanceFor;
+
+  /// Dernière vie perdue contre l'ordinateur : choisir de continuer ou non.
+  final bool extraLifePending;
+  final int botHintsUsed;
+
+  /// Temps de jeu de chacun (ms) quand les deux ont trouvé.
+  final Map<String, int> turnMs;
   final TurnTimer? timer;
   final List<LiveReaction> reactions;
   final bool reactionsMuted;
@@ -136,8 +150,12 @@ class GameState {
   bool get isMyTurn => currentTurnId != null && currentTurnId == myPlayerId;
 
   /// Je peux poser une question ou deviner.
-  bool get canAct => isMyTurn && awaitingAnswerFor == null;
+  bool get canAct => isMyTurn && awaitingAnswerFor == null && !extraLifePending;
+
+  /// Pendant la dernière chance on ne peut que deviner.
+  bool get canAsk => canAct && lastChanceFor == null;
   bool get isWinner => winnerId != null && winnerId == myPlayerId;
+  bool get isDraw => gameOverReason == GameOverReason.draw;
   bool get vsBot => roomMode == RoomMode.bot;
   bool get inRoom => phase != GamePhase.home && phase != GamePhase.queue;
 
@@ -169,6 +187,10 @@ class GameState {
     Object? gameOverReason = _unset,
     Object? revealedOpponentCharacterId = _unset,
     Object? rematchRequestedBy = _unset,
+    Object? lastChanceFor = _unset,
+    bool? extraLifePending,
+    int? botHintsUsed,
+    Map<String, int>? turnMs,
     Object? timer = _unset,
     List<LiveReaction>? reactions,
     bool? reactionsMuted,
@@ -204,6 +226,10 @@ class GameState {
       gameOverReason: pick(gameOverReason, this.gameOverReason),
       revealedOpponentCharacterId: pick(revealedOpponentCharacterId, this.revealedOpponentCharacterId),
       rematchRequestedBy: pick(rematchRequestedBy, this.rematchRequestedBy),
+      lastChanceFor: pick(lastChanceFor, this.lastChanceFor),
+      extraLifePending: extraLifePending ?? this.extraLifePending,
+      botHintsUsed: botHintsUsed ?? this.botHintsUsed,
+      turnMs: turnMs ?? this.turnMs,
       timer: pick(timer, this.timer),
       reactions: reactions ?? this.reactions,
       reactionsMuted: reactionsMuted ?? this.reactionsMuted,

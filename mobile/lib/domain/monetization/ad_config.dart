@@ -21,6 +21,7 @@ class AdConfig {
     this.rwFreeShardsAmount = 30,
     this.rwFreeShardsDailyCap = 3,
     this.rwDailyChestDailyCap = 1,
+    this.rwBotHintPerGame = 1,
     this.noAdsUpsellAfterInterstitials = 10,
     this.noAdsUpsellRepeatDays = 30,
     this.bannersEnabled = true,
@@ -72,6 +73,9 @@ class AdConfig {
   /// Coffre bonus : 1 par jour (§4.1).
   final int rwDailyChestDailyCap;
 
+  /// `rw_bot_hint_per_game`
+  final int rwBotHintPerGame;
+
   /// `noads_upsell_after_interstitials`
   final int noAdsUpsellAfterInterstitials;
 
@@ -105,6 +109,7 @@ class AdConfig {
       rwFreeShardsAmount: i('rw_free_shards_amount', d.rwFreeShardsAmount),
       rwFreeShardsDailyCap: i('rw_free_shards_daily_cap', d.rwFreeShardsDailyCap),
       rwDailyChestDailyCap: i('rw_daily_chest_daily_cap', d.rwDailyChestDailyCap),
+      rwBotHintPerGame: i('rw_bot_hint_per_game', d.rwBotHintPerGame),
       noAdsUpsellAfterInterstitials: i('noads_upsell_after_interstitials', d.noAdsUpsellAfterInterstitials),
       noAdsUpsellRepeatDays: d.noAdsUpsellRepeatDays,
       bannersEnabled: b('banners_enabled', d.bannersEnabled),

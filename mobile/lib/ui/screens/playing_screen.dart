@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/game_controller.dart';
+import '../../application/monetization_controller.dart';
 import '../../domain/game/board.dart';
 import '../../domain/game/game_state.dart';
 import '../../domain/models/character.dart';
 import '../../domain/models/protocol_models.dart';
+import '../../domain/monetization/ad_policy.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/trait_labels.dart';
 import '../theme.dart';
@@ -23,21 +25,14 @@ class PlayingScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayingScreenState extends ConsumerState<PlayingScreen> {
-  late Set<String> _eliminated;
+  /// L'état de jeu fait foi : le serveur peut aussi en écarter (indice, reconnexion).
+  Set<String> get _eliminated => ref.read(gameControllerProvider).myEliminatedIds.toSet();
 
   /// Feuille (question / deviner / journal) ouverte, à refermer si mon tour
   /// se termine (chrono écoulé) : agir donnerait « Ce n'est pas ton tour ».
   NavigatorState? _openSheet;
 
-  @override
-  void initState() {
-    super.initState();
-    // Restauré par le serveur après une reconnexion.
-    _eliminated = {...ref.read(gameControllerProvider).myEliminatedIds};
-  }
-
   void _setEliminated(Set<String> next) {
-    setState(() => _eliminated = next);
     // Le serveur garde les éliminations pour qu'elles survivent à une reconnexion.
     ref.read(gameControllerProvider.notifier).syncEliminations(next);
   }
@@ -101,6 +96,27 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
     _openSheet = null;
   }
 
+  /// Indice en vidéo : proposé, jamais imposé, avec la récompense annoncée.
+  Future<void> _offerHint() async {
+    final l = AppLocalizations.of(context);
+    ref.read(monetizationControllerProvider.notifier).logRewardedOffer(AdPlacement.rwBotHint);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.hintTitle),
+        content: Text(l.hintBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.notNow)),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.watchVideo)),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final result = await ref.read(gameControllerProvider.notifier).watchForBotReward(BotRewardKind.hint);
+    if (!mounted || result == BotRewardResult.granted) return;
+    showToast(context, result == BotRewardResult.noVideo ? l.noVideo : l.botRewardFailed);
+  }
+
   void _openLog() {
     showModalBottomSheet<void>(
       context: context,
@@ -117,6 +133,10 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
     final me = game.me;
     final opponent = game.opponent;
     final canAct = game.canAct;
+    final eliminated = game.myEliminatedIds.toSet();
+    // Réévalué quand la configuration ou les plafonds de vidéos changent.
+    ref.watch(monetizationControllerProvider.select((s) => (s.capabilities, s.remoteConfig, s.history)));
+    final canHint = ref.read(gameControllerProvider.notifier).canUseBotHint;
 
     ref.listen(gameControllerProvider.select((s) => s.canAct), (prev, next) {
       if (prev == true && !next) _closeSheet();
@@ -129,7 +149,9 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
 
     final bannerText = !game.opponentConnected
         ? l.opponentDisconnectedBanner
-        : (game.isMyTurn ? l.yourTurn : l.opponentTurn);
+        : game.lastChanceFor != null
+            ? (game.lastChanceFor == game.myPlayerId ? l.lastChanceMine : l.lastChanceOpponent)
+            : (game.isMyTurn ? l.yourTurn : l.opponentTurn);
 
     return PopScope(
       canPop: false,
@@ -197,6 +219,14 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                     ),
                 ]),
               ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  l.boardRemaining(game.characters.length - eliminated.length, game.characters.length),
+                  key: const Key('board-remaining'),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.mutedForeground),
+                ),
+              ),
               // ── Grille ──
               Expanded(
                 child: CharacterGrid(
@@ -204,7 +234,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                   itemBuilder: (context, c) => CharacterCard(
                     key: ValueKey(c.id),
                     character: c,
-                    eliminated: _eliminated.contains(c.id),
+                    eliminated: eliminated.contains(c.id),
                     onTap: () => _setEliminated(Board.toggle(_eliminated, c.id)),
                   ),
                 ),
@@ -229,6 +259,13 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: AppColors.primary)),
                         ]),
                       ),
+                      if (canHint)
+                        IconButton(
+                          key: const Key('hint-button'),
+                          tooltip: l.hintTitle,
+                          onPressed: _offerHint,
+                          icon: const Icon(Icons.lightbulb_outline, color: AppColors.warning),
+                        ),
                       const ReactionPickerButton(),
                       IconButton(
                         tooltip: l.logTitle,
@@ -250,7 +287,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                         child: FilledButton.icon(
                           key: const Key('ask-button'),
                           style: FilledButton.styleFrom(backgroundColor: AppColors.askBlue),
-                          onPressed: canAct ? () => _openAsk(game) : null,
+                          onPressed: game.canAsk ? () => _openAsk(game) : null,
                           icon: const Icon(Icons.search),
                           label: Text(l.askShort),
                         ),
@@ -273,6 +310,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
           ),
           if (game.pendingQuestion != null) _IncomingQuestion(game: game),
           if (game.awaitingAnswerFor != null) _AwaitingAnswer(game: game),
+          if (game.extraLifePending) _ExtraLifeOffer(game: game),
         ]),
       ),
     );
@@ -344,6 +382,102 @@ class _IncomingQuestion extends ConsumerWidget {
                       ),
                     ),
                   ]),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dernière vie perdue contre l'ordinateur : continuer en vidéo ou s'arrêter.
+class _ExtraLifeOffer extends ConsumerStatefulWidget {
+  const _ExtraLifeOffer({required this.game});
+  final GameState game;
+
+  @override
+  ConsumerState<_ExtraLifeOffer> createState() => _ExtraLifeOfferState();
+}
+
+class _ExtraLifeOfferState extends ConsumerState<_ExtraLifeOffer> {
+  bool _busy = false;
+  String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(monetizationControllerProvider.notifier).logRewardedOffer(AdPlacement.rwBotExtraLife);
+  }
+
+  Future<void> _continue() async {
+    final l = AppLocalizations.of(context);
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    final result = await ref.read(gameControllerProvider.notifier).watchForBotReward(BotRewardKind.extraLife);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _message = switch (result) {
+        BotRewardResult.granted => null,
+        BotRewardResult.noVideo => l.noVideo,
+        BotRewardResult.failed => l.botRewardFailed,
+      };
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.7),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.heart_broken, size: 40, color: AppColors.destructive),
+                  const SizedBox(height: 8),
+                  Text(l.extraLifeTitle,
+                      key: const Key('extra-life'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.headlineSmall),
+                  const SizedBox(height: 8),
+                  Text(l.extraLifeBody, textAlign: TextAlign.center),
+                  Countdown(
+                    deadline: widget.game.timer?.deadline,
+                    builder: (context, seconds, _) => Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(l.secondsShort(seconds),
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.mutedForeground)),
+                    ),
+                  ),
+                  if (_message != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(_message!, textAlign: TextAlign.center),
+                    ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const Key('extra-life-continue'),
+                      onPressed: _busy ? null : _continue,
+                      child: Text(l.extraLifeContinue),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('extra-life-decline'),
+                    onPressed: _busy ? null : ref.read(gameControllerProvider.notifier).declineExtraLife,
+                    child: Text(l.extraLifeDecline),
+                  ),
                 ]),
               ),
             ),

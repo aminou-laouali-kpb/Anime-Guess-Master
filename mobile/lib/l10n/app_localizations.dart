@@ -1351,7 +1351,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchVideo.
   ///
   /// In fr, this message translates to:
-  /// **'▶ Regarder'**
+  /// **'▶ Voir la vidéo'**
   String get watchVideo;
 
   /// No description provided for @restorePurchases.
@@ -1744,11 +1744,137 @@ abstract class AppLocalizations {
   /// **'Récompense en cours de validation : elle arrivera dans ton solde.'**
   String get rewardPending;
 
-  /// No description provided for @chestServerSoon.
+  /// No description provided for @chestFailed.
   ///
   /// In fr, this message translates to:
-  /// **'Le coffre gratuit arrive bientôt. En attendant, ouvre un coffre bonus en vidéo.'**
-  String get chestServerSoon;
+  /// **'Coffre impossible à ouvrir : vérifie ta connexion et réessaie.'**
+  String get chestFailed;
+
+  /// No description provided for @draw.
+  ///
+  /// In fr, this message translates to:
+  /// **'Égalité !'**
+  String get draw;
+
+  /// No description provided for @drawSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez tous les deux trouvé ! Autant de vies, presque le même temps.'**
+  String get drawSubtitle;
+
+  /// No description provided for @tiebreakLivesWin.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez tous les deux trouvé ! Tu as perdu moins de vies.'**
+  String get tiebreakLivesWin;
+
+  /// No description provided for @tiebreakLivesLoss.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez tous les deux trouvé ! L’adversaire a perdu moins de vies.'**
+  String get tiebreakLivesLoss;
+
+  /// No description provided for @tiebreakTimeWin.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez tous les deux trouvé ! Tu as été plus rapide.'**
+  String get tiebreakTimeWin;
+
+  /// No description provided for @tiebreakTimeLoss.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous avez tous les deux trouvé ! L’adversaire a été plus rapide.'**
+  String get tiebreakTimeLoss;
+
+  /// No description provided for @turnTimes.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ton temps : {mine} s · Adversaire : {theirs} s'**
+  String turnTimes(int mine, int theirs);
+
+  /// No description provided for @lastChanceMine.
+  ///
+  /// In fr, this message translates to:
+  /// **'Dernière chance : devine !'**
+  String get lastChanceMine;
+
+  /// No description provided for @lastChanceOpponent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Dernière chance de l’adversaire'**
+  String get lastChanceOpponent;
+
+  /// No description provided for @noticeLastChanceMine.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’adversaire a trouvé ton personnage ! Dernière chance : devine le sien.'**
+  String get noticeLastChanceMine;
+
+  /// No description provided for @noticeLastChanceOpponent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Bien deviné ! L’adversaire a droit à une dernière chance.'**
+  String get noticeLastChanceOpponent;
+
+  /// No description provided for @noticeHintGranted.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, one{Indice : {count} personnage écarté !} other{Indice : {count} personnages écartés !}}'**
+  String noticeHintGranted(int count);
+
+  /// No description provided for @noticeExtraLifeGranted.
+  ///
+  /// In fr, this message translates to:
+  /// **'Une vie de plus : continue !'**
+  String get noticeExtraLifeGranted;
+
+  /// No description provided for @boardRemaining.
+  ///
+  /// In fr, this message translates to:
+  /// **'{left, plural, one{{left} possible sur {total}} other{{left} possibles sur {total}}} · touche une carte pour l’écarter'**
+  String boardRemaining(int left, int total);
+
+  /// No description provided for @hintTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Indice'**
+  String get hintTitle;
+
+  /// No description provided for @hintBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'Regarde une courte vidéo : 3 personnages qui ne sont pas le bon seront écartés. Le chrono s’arrête pendant la vidéo.'**
+  String get hintBody;
+
+  /// No description provided for @botRewardFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'La récompense n’a pas pu être validée.'**
+  String get botRewardFailed;
+
+  /// No description provided for @extraLifeTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Plus de vies !'**
+  String get extraLifeTitle;
+
+  /// No description provided for @extraLifeBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'Regarde une courte vidéo pour gagner une vie et continuer la partie.'**
+  String get extraLifeBody;
+
+  /// No description provided for @extraLifeContinue.
+  ///
+  /// In fr, this message translates to:
+  /// **'▶ Continuer avec une vie'**
+  String get extraLifeContinue;
+
+  /// No description provided for @extraLifeDecline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Terminer la partie'**
+  String get extraLifeDecline;
 }
 
 class _AppLocalizationsDelegate

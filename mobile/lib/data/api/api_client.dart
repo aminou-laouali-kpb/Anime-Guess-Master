@@ -35,8 +35,9 @@ class ApiClient {
     return body is Map && body['status'] == 'ok';
   }
 
-  /// `GET /api/characters` : tout le casting (noms, traits, portraits) vient du serveur.
-  Future<List<Character>> characters() async => parseCharacters(await _get('/characters'));
+  /// `GET /api/characters` : le casting original, celui des parties de l'app
+  /// (noms, traits, portraits viennent du serveur).
+  Future<List<Character>> characters() async => parseCharacters(await _get('/characters?cast=originals'));
 
   /// `GET /api/leaderboard` (503 sans base de données).
   Future<Leaderboard> leaderboard() async {

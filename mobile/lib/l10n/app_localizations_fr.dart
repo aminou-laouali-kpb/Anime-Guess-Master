@@ -745,7 +745,7 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get watchVideo => '▶ Regarder';
+  String get watchVideo => '▶ Voir la vidéo';
 
   @override
   String get restorePurchases => 'Restaurer mes achats';
@@ -977,6 +977,96 @@ class AppLocalizationsFr extends AppLocalizations {
       'Récompense en cours de validation : elle arrivera dans ton solde.';
 
   @override
-  String get chestServerSoon =>
-      'Le coffre gratuit arrive bientôt. En attendant, ouvre un coffre bonus en vidéo.';
+  String get chestFailed =>
+      'Coffre impossible à ouvrir : vérifie ta connexion et réessaie.';
+
+  @override
+  String get draw => 'Égalité !';
+
+  @override
+  String get drawSubtitle =>
+      'Vous avez tous les deux trouvé ! Autant de vies, presque le même temps.';
+
+  @override
+  String get tiebreakLivesWin =>
+      'Vous avez tous les deux trouvé ! Tu as perdu moins de vies.';
+
+  @override
+  String get tiebreakLivesLoss =>
+      'Vous avez tous les deux trouvé ! L’adversaire a perdu moins de vies.';
+
+  @override
+  String get tiebreakTimeWin =>
+      'Vous avez tous les deux trouvé ! Tu as été plus rapide.';
+
+  @override
+  String get tiebreakTimeLoss =>
+      'Vous avez tous les deux trouvé ! L’adversaire a été plus rapide.';
+
+  @override
+  String turnTimes(int mine, int theirs) {
+    return 'Ton temps : $mine s · Adversaire : $theirs s';
+  }
+
+  @override
+  String get lastChanceMine => 'Dernière chance : devine !';
+
+  @override
+  String get lastChanceOpponent => 'Dernière chance de l’adversaire';
+
+  @override
+  String get noticeLastChanceMine =>
+      'L’adversaire a trouvé ton personnage ! Dernière chance : devine le sien.';
+
+  @override
+  String get noticeLastChanceOpponent =>
+      'Bien deviné ! L’adversaire a droit à une dernière chance.';
+
+  @override
+  String noticeHintGranted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Indice : $count personnages écartés !',
+      one: 'Indice : $count personnage écarté !',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noticeExtraLifeGranted => 'Une vie de plus : continue !';
+
+  @override
+  String boardRemaining(int left, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      left,
+      locale: localeName,
+      other: '$left possibles sur $total',
+      one: '$left possible sur $total',
+    );
+    return '$_temp0 · touche une carte pour l’écarter';
+  }
+
+  @override
+  String get hintTitle => 'Indice';
+
+  @override
+  String get hintBody =>
+      'Regarde une courte vidéo : 3 personnages qui ne sont pas le bon seront écartés. Le chrono s’arrête pendant la vidéo.';
+
+  @override
+  String get botRewardFailed => 'La récompense n’a pas pu être validée.';
+
+  @override
+  String get extraLifeTitle => 'Plus de vies !';
+
+  @override
+  String get extraLifeBody =>
+      'Regarde une courte vidéo pour gagner une vie et continuer la partie.';
+
+  @override
+  String get extraLifeContinue => '▶ Continuer avec une vie';
+
+  @override
+  String get extraLifeDecline => 'Terminer la partie';
 }

@@ -86,8 +86,19 @@ class AccountApi {
   }
 
   /// `POST /api/me/ad-offers` (429 `daily_cap_reached` → exception).
-  Future<AdOffer> createAdOffer({required String adUnit, required String rewardKey}) async =>
-      AdOffer.fromJson((await _send('POST', '/me/ad-offers', body: {'adUnit': adUnit, 'rewardKey': rewardKey})).$2);
+  /// [gameRef] : obligatoire pour doubler le gain d'une partie (`double_shards`).
+  Future<AdOffer> createAdOffer({required String adUnit, required String rewardKey, String? gameRef}) async =>
+      AdOffer.fromJson((await _send('POST', '/me/ad-offers',
+              body: {'adUnit': adUnit, 'rewardKey': rewardKey, 'gameRef': ?gameRef}))
+          .$2);
+
+  /// `POST /api/me/daily-chest`. null si le coffre du jour est déjà ouvert (409).
+  Future<ChestOpening?> openDailyChest() async {
+    final (status, body) = await _send('POST', '/me/daily-chest', ok: {200, 409});
+    if (status == 409) return null;
+    int n(String k) => (body[k] as num?)?.toInt() ?? 0;
+    return (reward: n('reward'), streakDay: n('streakDay'), shardsBalance: n('shardsBalance'));
+  }
 
   /// `POST /api/me/ad-rewards/claim` (200 crédité, 202 en attente, 404 offre inconnue).
   Future<ClaimResult> claimAdReward(String nonce) async =>

@@ -28,16 +28,21 @@ class _DailyChestDialogState extends ConsumerState<DailyChestDialog> {
     super.initState();
     final controller = ref.read(monetizationControllerProvider.notifier);
     if (controller.canClaimBonusChest) controller.logRewardedOffer(AdPlacement.rwDailyChest);
+    // Un nouveau jour a pu commencer depuis le démarrage de l'app.
+    Future.microtask(controller.refreshWallet);
   }
 
   Future<void> _open() async {
     setState(() => _busy = true);
     final l = AppLocalizations.of(context);
-    final result = await ref.read(monetizationControllerProvider.notifier).claimDailyChest();
+    final controller = ref.read(monetizationControllerProvider.notifier);
+    final result = await controller.claimDailyChest();
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _message = result == null ? l.chestAlreadyOpened : l.chestReward(result.reward, result.streakDay);
+      _message = result != null
+          ? l.chestReward(result.reward, result.streakDay)
+          : (controller.canClaimDailyChest ? l.chestFailed : l.chestAlreadyOpened);
     });
   }
 
@@ -111,7 +116,7 @@ class _DailyChestDialogState extends ConsumerState<DailyChestDialog> {
               child: Text(_bonusUnavailable ? l.noVideo : l.chestBonus),
             )
           else if (_message == null)
-            Text(m.capabilities.freeDailyChest ? l.chestAlreadyOpened : l.chestServerSoon, textAlign: TextAlign.center),
+            Text(l.chestAlreadyOpened, textAlign: TextAlign.center),
         ],
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(l.close))],

@@ -49,7 +49,7 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
       _doubling = false;
       _noVideo = credited == null;
     });
-    if (credited != null) showToast(context, l.shardsDoubled);
+    if (credited != null) showToast(context, credited == 0 ? l.rewardPending : l.shardsDoubled);
   }
 
   @override
@@ -63,10 +63,16 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
     final isWinner = game.isWinner;
     final reason = game.gameOverReason;
     final isDisconnect = reason == GameOverReason.opponentLeft;
+    final isDraw = game.isDraw;
+    final myTime = game.turnMs[game.myPlayerId];
+    final theirTime = game.turnMs[game.opponent?.id];
+    final showTimes = (isDraw || reason == GameOverReason.tiebreakTime) && myTime != null && theirTime != null;
     final opponentCharacter = game.revealedOpponentCharacter;
     final hasFreeAnswersFromOpponent =
         game.gameLog.whereType<QnaEntry>().any((e) => !e.verified && e.askerId == game.myPlayerId);
-    final accent = isWinner ? AppColors.success : AppColors.destructive;
+    final accent = isDraw
+        ? AppColors.warning
+        : isWinner ? AppColors.success : AppColors.destructive;
 
     final canDouble = reward != null &&
         reward.amount > 0 &&
@@ -81,6 +87,9 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
       GameOverReason.outOfLives => isWinner ? l.outOfLivesOpponent : l.outOfLivesMe,
       GameOverReason.correctGuess => isWinner ? l.guessedRight : l.opponentGuessed,
       GameOverReason.opponentLeft => l.opponentQuit,
+      GameOverReason.draw => l.drawSubtitle,
+      GameOverReason.tiebreakLives => isWinner ? l.tiebreakLivesWin : l.tiebreakLivesLoss,
+      GameOverReason.tiebreakTime => isWinner ? l.tiebreakTimeWin : l.tiebreakTimeLoss,
       null => '',
     };
 
@@ -115,12 +124,18 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: 0.2)),
-                        child: Icon(isWinner ? Icons.emoji_events : Icons.sentiment_dissatisfied, size: 56, color: accent),
+                        child: Icon(
+                          isDraw
+                              ? Icons.handshake_outlined
+                              : (isWinner ? Icons.emoji_events : Icons.sentiment_dissatisfied),
+                          size: 56,
+                          color: accent,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      (isDisconnect ? l.victoryByForfeit : (isWinner ? l.victory : l.defeat)).toUpperCase(),
+                      (isDraw ? l.draw : isDisconnect ? l.victoryByForfeit : (isWinner ? l.victory : l.defeat)).toUpperCase(),
                       key: const Key('result-title'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -135,6 +150,12 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                             fontWeight: FontWeight.w800, letterSpacing: 1.5, color: AppColors.mutedForeground)),
+                    if (showTimes)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(l.turnTimes((myTime / 1000).round(), (theirTime / 1000).round()),
+                            textAlign: TextAlign.center, style: const TextStyle(color: AppColors.mutedForeground)),
+                      ),
                     const SizedBox(height: 16),
                     if (game.ratingUpdate != null)
                       _Pill(

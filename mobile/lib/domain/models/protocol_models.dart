@@ -21,7 +21,12 @@ enum BotLevel { easy, normal, hard }
 enum GameOverReason {
   correctGuess('correct_guess'),
   outOfLives('out_of_lives'),
-  opponentLeft('opponent_left');
+  opponentLeft('opponent_left'),
+
+  /// Les deux joueurs ont trouvé : égalité, ou départage aux vies puis au temps.
+  draw('draw'),
+  tiebreakLives('tiebreak_lives'),
+  tiebreakTime('tiebreak_time');
 
   const GameOverReason(this.wire);
   final String wire;
@@ -29,6 +34,36 @@ enum GameOverReason {
   static GameOverReason? fromWire(Object? raw) {
     for (final r in values) {
       if (r.wire == raw) return r;
+    }
+    return null;
+  }
+}
+
+/// Récompenses vidéo utilisables pendant une partie contre l'ordinateur.
+enum BotRewardKind {
+  hint('hint'),
+  extraLife('extra_life');
+
+  const BotRewardKind(this.wire);
+  final String wire;
+
+  static BotRewardKind? fromWire(Object? raw) {
+    for (final k in values) {
+      if (k.wire == raw) return k;
+    }
+    return null;
+  }
+}
+
+/// [pending] : AdMob n'a pas encore confirmé la vidéo, redemander dans 2-3 s.
+enum BotRewardStatus {
+  granted,
+  pending,
+  refused;
+
+  static BotRewardStatus? fromWire(Object? raw) {
+    for (final s in values) {
+      if (s.name == raw) return s;
     }
     return null;
   }
@@ -183,6 +218,8 @@ class RoomSnapshot {
     required this.opponentCharacterId,
     required this.rematchRequestedBy,
     required this.timer,
+    this.lastChanceFor,
+    this.extraLifePending = false,
   });
 
   final String code;
@@ -203,6 +240,12 @@ class RoomSnapshot {
   final String? opponentCharacterId;
   final String? rematchRequestedBy;
   final TimerPayload timer;
+
+  /// Le premier joueur a trouvé : ce joueur a droit à un dernier pronostic.
+  final String? lastChanceFor;
+
+  /// Contre l'ordinateur : dernière vie perdue, le serveur attend mon choix.
+  final bool extraLifePending;
 
   factory RoomSnapshot.fromJson(Map<String, dynamic> json) {
     final rawLog = json['log'] is List ? json['log'] as List : const [];
@@ -233,6 +276,8 @@ class RoomSnapshot {
       opponentCharacterId: json['opponentCharacterId'] as String?,
       rematchRequestedBy: json['rematchRequestedBy'] as String?,
       timer: TimerPayload.fromJson(json['timer'] is Map ? Map<String, dynamic>.from(json['timer'] as Map) : null),
+      lastChanceFor: json['lastChanceFor'] as String?,
+      extraLifePending: json['extraLifePending'] == true,
     );
   }
 }

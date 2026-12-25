@@ -476,7 +476,7 @@
       }
     }
   },
-  "watchVideo": "▶ Regarder",
+  "watchVideo": "▶ Voir la vidéo",
   "restorePurchases": "Restaurer mes achats",
   "restoreDone": "Achats restaurés.",
   "restoreFailed": "Impossible de restaurer les achats pour le moment.",
@@ -618,5 +618,53 @@
   "notForSale": "Exclusif",
   "buyItemFailed": "Achat impossible (solde insuffisant ?).",
   "rewardPending": "Récompense en cours de validation : elle arrivera dans ton solde.",
-  "chestServerSoon": "Le coffre gratuit arrive bientôt. En attendant, ouvre un coffre bonus en vidéo."
+  "chestFailed": "Coffre impossible à ouvrir : vérifie ta connexion et réessaie.",
+  "draw": "Égalité !",
+  "drawSubtitle": "Vous avez tous les deux trouvé ! Autant de vies, presque le même temps.",
+  "tiebreakLivesWin": "Vous avez tous les deux trouvé ! Tu as perdu moins de vies.",
+  "tiebreakLivesLoss": "Vous avez tous les deux trouvé ! L’adversaire a perdu moins de vies.",
+  "tiebreakTimeWin": "Vous avez tous les deux trouvé ! Tu as été plus rapide.",
+  "tiebreakTimeLoss": "Vous avez tous les deux trouvé ! L’adversaire a été plus rapide.",
+  "turnTimes": "Ton temps : {mine} s · Adversaire : {theirs} s",
+  "@turnTimes": {
+    "placeholders": {
+      "mine": {
+        "type": "int"
+      },
+      "theirs": {
+        "type": "int"
+      }
+    }
+  },
+  "lastChanceMine": "Dernière chance : devine !",
+  "lastChanceOpponent": "Dernière chance de l’adversaire",
+  "noticeLastChanceMine": "L’adversaire a trouvé ton personnage ! Dernière chance : devine le sien.",
+  "noticeLastChanceOpponent": "Bien deviné ! L’adversaire a droit à une dernière chance.",
+  "noticeHintGranted": "{count, plural, one{Indice : {count} personnage écarté !} other{Indice : {count} personnages écartés !}}",
+  "@noticeHintGranted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeExtraLifeGranted": "Une vie de plus : continue !",
+  "boardRemaining": "{left, plural, one{{left} possible sur {total}} other{{left} possibles sur {total}}} · touche une carte pour l’écarter",
+  "@boardRemaining": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "hintTitle": "Indice",
+  "hintBody": "Regarde une courte vidéo : 3 personnages qui ne sont pas le bon seront écartés. Le chrono s’arrête pendant la vidéo.",
+  "botRewardFailed": "La récompense n’a pas pu être validée.",
+  "extraLifeTitle": "Plus de vies !",
+  "extraLifeBody": "Regarde une courte vidéo pour gagner une vie et continuer la partie.",
+  "extraLifeContinue": "▶ Continuer avec une vie",
+  "extraLifeDecline": "Terminer la partie"
 }

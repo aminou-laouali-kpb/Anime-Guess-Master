@@ -91,10 +91,37 @@ sealed class ServerEvent {
           currentTurnPlayerId: _str(m, 'currentTurnPlayerId'),
         );
       case 'game_over':
+        // null = égalité (les deux joueurs ont trouvé, sans départage possible).
+        final winnerId = m['winnerId'] as String?;
+        final turnMs = m['turnMs'];
         return GameOverEvent(
-          winnerId: _str(m, 'winnerId'),
-          reason: GameOverReason.fromWire(m['reason']) ?? GameOverReason.correctGuess,
+          winnerId: winnerId,
+          reason: GameOverReason.fromWire(m['reason']) ??
+              (winnerId == null ? GameOverReason.draw : GameOverReason.correctGuess),
           opponentCharacterId: m['opponentCharacterId'] as String?,
+          turnMs: turnMs is Map
+              ? {for (final e in turnMs.entries) if (e.value is num) '${e.key}': (e.value as num).toInt()}
+              : const {},
+        );
+      case 'last_chance':
+        return LastChanceEvent(playerId: _str(m, 'playerId'));
+      case 'shards_earned':
+        return ShardsEarnedEvent(
+          gameRef: _str(m, 'gameRef'),
+          amount: _int(m, 'amount'),
+          shardsBalance: _int(m, 'shardsBalance'),
+        );
+      case 'extra_life_offer':
+        return const ExtraLifeOfferEvent();
+      case 'bot_reward':
+        final kind = BotRewardKind.fromWire(m['kind']);
+        final status = BotRewardStatus.fromWire(m['status']);
+        if (kind == null || status == null) throw const FormatException('bot_reward invalide');
+        return BotRewardEvent(
+          kind: kind,
+          status: status,
+          eliminatedIds: (m['eliminatedIds'] as List?)?.whereType<String>().toList() ?? const [],
+          lives: (m['lives'] as num?)?.toInt(),
         );
       case 'opponent_left':
         return const OpponentLeftEvent();
@@ -258,10 +285,50 @@ class WrongGuessEvent extends ServerEvent {
 }
 
 class GameOverEvent extends ServerEvent {
-  const GameOverEvent({required this.winnerId, required this.reason, required this.opponentCharacterId});
-  final String winnerId;
+  const GameOverEvent({
+    required this.winnerId,
+    required this.reason,
+    required this.opponentCharacterId,
+    this.turnMs = const {},
+  });
+
+  /// null = égalité.
+  final String? winnerId;
+
+  /// Temps passé par chacun à ses tours (ms), si les deux ont trouvé.
+  final Map<String, int> turnMs;
   final GameOverReason reason;
   final String? opponentCharacterId;
+}
+
+/// Le premier joueur a trouvé ; [playerId] a droit à un dernier pronostic.
+class LastChanceEvent extends ServerEvent {
+  const LastChanceEvent({required this.playerId});
+  final String playerId;
+}
+
+/// Éclats crédités par le serveur pour la partie terminée.
+class ShardsEarnedEvent extends ServerEvent {
+  const ShardsEarnedEvent({required this.gameRef, required this.amount, required this.shardsBalance});
+
+  /// À renvoyer à `POST /api/me/ad-offers` pour doubler le gain.
+  final String gameRef;
+  final int amount;
+  final int shardsBalance;
+}
+
+/// Dernière vie perdue contre l'ordinateur : continuer (vidéo) ou abandonner.
+class ExtraLifeOfferEvent extends ServerEvent {
+  const ExtraLifeOfferEvent();
+}
+
+/// Réponse à `use_bot_hint` / `use_bot_extra_life`.
+class BotRewardEvent extends ServerEvent {
+  const BotRewardEvent({required this.kind, required this.status, this.eliminatedIds = const [], this.lives});
+  final BotRewardKind kind;
+  final BotRewardStatus status;
+  final List<String> eliminatedIds;
+  final int? lives;
 }
 
 class OpponentLeftEvent extends ServerEvent {

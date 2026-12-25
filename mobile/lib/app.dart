@@ -119,6 +119,10 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
       NoticeKind.reportSent => l.noticeReportSent,
       NoticeKind.reportLimit => l.noticeReportLimit,
       NoticeKind.playerBlocked => l.noticePlayerBlocked(n.text ?? ''),
+      NoticeKind.lastChanceMine => l.noticeLastChanceMine,
+      NoticeKind.lastChanceOpponent => l.noticeLastChanceOpponent,
+      NoticeKind.hintGranted => l.noticeHintGranted(n.number ?? 0),
+      NoticeKind.extraLifeGranted => l.noticeExtraLifeGranted,
     };
     final color = switch (n.severity) {
       NoticeSeverity.info => AppColors.card,
