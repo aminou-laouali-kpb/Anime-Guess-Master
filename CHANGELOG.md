@@ -14,6 +14,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - **Bouton Retour** du téléphone : demande confirmation au lieu de quitter la partie. « Quitter » avec une connexion coupée ne ramène plus dans l’ancienne partie.
 - Écran en mode paysage, petits téléphones, clavier et lecteurs d’écran revus ; sons et vibrations (désactivables) quand c’est à toi de jouer.
 - Contre l’ordinateur, à vies égales : égalité, plus de départage au temps.
+- Portraits des 165 personnages d’anime affichés dès l’ouverture (avant : une trentaine seulement, AniList limitant les demandes) ; trois fiches corrigées.
 - Page « Confidentialité » ; polices hébergées sur le site (plus d’appel à Google).
 - **Moins d’égalités** : quand les deux joueurs trouvent le personnage (dernière chance), celui qui a perdu le moins de vies gagne ; à vies égales, le plus rapide sur ses propres tours (au moins 1 s d’écart) ; sinon c’est un match nul. L’écran de fin explique pourquoi et affiche les temps.
 - **66 nouveaux personnages** issus des mangas les plus acclamés et les plus vendus (165 au total).

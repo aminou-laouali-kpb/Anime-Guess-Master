@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lookUpAniListImages } from "../lib/character-images";
+import characters from "../data/characters.json" with { type: "json" };
+import cachedImages from "../data/character-images.json" with { type: "json" };
+import { ANILIST_NAMES, lookUpAniListImages, readImageCache } from "../lib/character-images";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -30,5 +32,21 @@ describe("AniList lookup", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(await lookup).toEqual(new Map([["guts", "https://s4.anilist.co/guts.png"]]));
+  });
+});
+
+describe("committed portraits", () => {
+  const ids = characters.map((c) => c.id);
+
+  // Anything missing here is looked up on AniList at every start. After adding a
+  // character: `pnpm --filter @workspace/scripts run fetch-character-images`,
+  // and ANILIST_NAMES when AniList spells the name differently.
+  it("has one for every anime character", () => {
+    const cache = readImageCache(cachedImages);
+    expect(ids.filter((id) => !cache.has(id))).toEqual([]);
+  });
+
+  it("only gives another spelling for characters that exist", () => {
+    expect(Object.keys(ANILIST_NAMES).filter((id) => !ids.includes(id))).toEqual([]);
   });
 });

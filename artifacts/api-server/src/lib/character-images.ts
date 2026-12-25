@@ -32,6 +32,28 @@ const DELAY_BETWEEN_BATCHES_MS = 1_500;
 const RATE_LIMIT_RETRIES = 3;
 const DEFAULT_RETRY_AFTER_S = 60;
 
+// Characters AniList only finds under another spelling (id -> name to search).
+export const ANILIST_NAMES: Record<string, string> = {
+  "hinata-hyuga": "Hinata Hyuuga",
+  "levi-ackerman": "Levi",
+  "tanjiro-kamado": "Tanjirou Kamado",
+  "sosuke-aizen": "Sousuke Aizen",
+  "yoruichi-shihoin": "Yoruichi Shihouin",
+  "hisoka-morrow": "Hisoka",
+  "kallen-kozuki": "Kallen Stadtfeld",
+  "senku-ishigami": "Senkuu Ishigami",
+  "yuji-itadori": "Yuuji Itadori",
+  "ryomen-sukuna": "Sukuna",
+  "kojiro-sasaki": "Kojirou Sasaki",
+  "shin": "Xin Li",
+  "yuki-sohma": "Yuki Souma",
+  "seishiro-nagi": "Seishirou Nagi",
+  "shotaro-kaneda": "Shoutarou Kaneda",
+  "aqua-hoshino": "Aquamarine Hoshino",
+  "manjiro-sano": "Manjirou Sano",
+  "ryuguji-ken": "Draken",
+};
+
 const imageUrls = new Map<string, string>();
 
 export function imageUrlFor(id: string): string | null {
@@ -70,7 +92,7 @@ function appearsIn(anime: string, candidate: AniListCharacter): boolean {
 function buildQuery(batch: CharacterRef[]): { query: string; variables: Record<string, string> } {
   const variables: Record<string, string> = {};
   const fields = batch.map((c, i) => {
-    variables[`s${i}`] = c.name;
+    variables[`s${i}`] = ANILIST_NAMES[c.id] ?? c.name;
     return `c${i}: Page(perPage: 5) { characters(search: $s${i}) { image { large } media(perPage: 5) { nodes { title { romaji english } } } } }`;
   });
   const params = batch.map((_, i) => `$s${i}: String`).join(", ");
