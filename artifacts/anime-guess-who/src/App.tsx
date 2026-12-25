@@ -1,9 +1,12 @@
-import { Suspense, lazy, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/sonner';
 import { GameProvider, useGame } from '@/context/GameContext';
 import { FloatingReactions } from '@/components/Reactions';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { LeaveGameDialog } from '@/components/LeaveGameButton';
+import { useBackButton } from '@/hooks/use-back-button';
+import { lazyScreen } from '@/lib/lazy-screen';
 
 // Pages
 import { Home } from '@/pages/Home';
@@ -14,14 +17,16 @@ import { QueueLobby } from '@/pages/QueueLobby';
 // match starts. import() is cached: calling it again costs nothing.
 const loadSelection = () => import('@/pages/Selection');
 const loadPlaying = () => import('@/pages/Playing');
-const Selection = lazy(() => loadSelection().then((m) => ({ default: m.Selection })));
-const Playing = lazy(() => loadPlaying().then((m) => ({ default: m.Playing })));
-// Only needed once a game ends.
-const Ended = lazy(() => import('@/pages/Ended').then((m) => ({ default: m.Ended })));
+const loadEnded = () => import('@/pages/Ended');
+const Selection = lazyScreen(loadSelection, (m) => m.Selection);
+const Playing = lazyScreen(loadPlaying, (m) => m.Playing);
+const Ended = lazyScreen(loadEnded, (m) => m.Ended);
 
 function prefetchGameScreens() {
   void loadSelection().catch(() => {});
   void loadPlaying().catch(() => {});
+  // Too late to fetch it when the game ends: a redeploy may have replaced it.
+  void loadEnded().catch(() => {});
 }
 
 // Fetch the game screens while the player waits for an opponent, or, on the
@@ -49,6 +54,7 @@ const ScreenFallback = () => <div className="min-h-[100dvh] w-full bg-background
 function MainGame() {
   const { phase } = useGame();
   usePrefetchGameScreens(phase);
+  useBackButton();
 
   switch (phase) {
     case "home":
@@ -79,11 +85,15 @@ function MainGame() {
   }
 }
 
+// See index.css: smaller on a phone held sideways.
+const TOAST_OFFSET = { top: "var(--toast-top)", bottom: "var(--toast-bottom)" };
+
 function App() {
   return (
     <ErrorBoundary>
       <GameProvider>
         <MainGame />
+        <LeaveGameDialog />
         <FloatingReactions />
         <ConnectionStatus />
       </GameProvider>
@@ -93,8 +103,8 @@ function App() {
         position="top-center"
         theme="light"
         richColors
-        offset={{ top: 104, bottom: 168 }}
-        mobileOffset={{ top: 104, bottom: 168 }}
+        offset={TOAST_OFFSET}
+        mobileOffset={TOAST_OFFSET}
       />
     </ErrorBoundary>
   );

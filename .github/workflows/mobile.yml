@@ -1,0 +1,83 @@
+name: Mobile (Flutter)
+
+# Separate workflow so it only runs when the Flutter app changes; the
+# server/web checks stay in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  # Run by hand (Actions tab) to get an APK that talks to a given server.
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Server address, e.g. https://api.example.com (empty: repository variable MOBILE_API_BASE_URL)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to commit SHAs (the tag each one resolved to is noted next to it).
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+
+  # Debug APK to install on a phone (test ads, fake shop, debug key: not for the store).
+  # Download it from the run's page, section "Artifacts".
+  android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Build the debug APK
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url || vars.MOBILE_API_BASE_URL }}
+          WEB_URL: ${{ vars.MOBILE_WEB_URL }}
+        run: |
+          # The template asks for 8 GB, more than small runners have; this file wins.
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=2G" >> ~/.gradle/gradle.properties
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          defines=()
+          if [ -n "$API_BASE_URL" ]; then defines+=("--dart-define=API_BASE_URL=$API_BASE_URL"); fi
+          if [ -n "$WEB_URL" ]; then defines+=("--dart-define=WEB_URL=$WEB_URL"); fi
+          if [ -z "$API_BASE_URL" ]; then echo "::warning::No server address: this APK only works in an emulator, with a local server."; fi
+          flutter build apk --debug "${defines[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: animewho-debug-apk
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

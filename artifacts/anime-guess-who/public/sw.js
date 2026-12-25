@@ -1,5 +1,5 @@
 // Minimal service worker: serves the build's hashed files (<base>/assets/*)
-// from a cache, so returning players don't wait on the network for scripts
+// and the fonts (<base>/fonts/*, never changed under the same name) from a cache, so returning players don't wait on the network for scripts
 // and styles that can't have changed (a new build gets new file names).
 // Nothing else is touched: index.html, /api, the socket and the portraits
 // always go to the network as usual.
@@ -9,7 +9,7 @@
 
 const CACHE = "animewho-assets-v1";
 const MAX_ENTRIES = 80; // a few builds' worth; the oldest are dropped first
-const ASSETS_PREFIX = new URL("assets/", self.registration.scope).pathname;
+const PREFIXES = ["assets/", "fonts/"].map((dir) => new URL(dir, self.registration.scope).pathname);
 
 self.addEventListener("install", () => self.skipWaiting());
 
@@ -49,6 +49,6 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith(ASSETS_PREFIX)) return;
+  if (url.origin !== self.location.origin || !PREFIXES.some((p) => url.pathname.startsWith(p))) return;
   event.respondWith(cacheFirst(request));
 });

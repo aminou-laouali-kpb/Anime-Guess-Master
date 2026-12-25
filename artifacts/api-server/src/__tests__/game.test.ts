@@ -115,7 +115,9 @@ describe("a full game", () => {
     expect(other.last("question_answered")).toEqual(answer);
     expect(answer["currentTurnPlayerId"]).toBe(other.playerId); // turn passes
 
-    other.emit("ask_question", { attribute: "anime", value: "A Show That Does Not Exist" });
+    const moverSecret = characters.find((c) => c.id === (mover === g.a ? g.aChar : g.bChar))!;
+    const anotherAnime = characters.find((c) => c.anime !== moverSecret.anime)!.anime;
+    other.emit("ask_question", { attribute: "anime", value: anotherAnime });
     expect((await other.next("question_answered"))["answer"]).toBe("no");
   });
 
@@ -202,7 +204,8 @@ describe("a full game", () => {
     expect(snapshot["myCharacterId"]).toBe(g.aChar);
     // The board lists every character; nothing else in the snapshot may name the opponent's.
     const { characters: _board, ...rest } = snapshot;
-    expect(JSON.stringify(rest)).not.toContain(g.bChar);
+    // Quoted: a short id (e.g. "rem") can be part of a key name such as "rematchRequestedBy".
+    expect(JSON.stringify(rest)).not.toContain(`"${g.bChar}"`);
   });
 });
 

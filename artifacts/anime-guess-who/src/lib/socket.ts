@@ -16,6 +16,7 @@ export type {
   Reaction,
   RoomMode,
   RoomSnapshot,
+  LogEntry,
   TimerPayload,
   ClientToServerEvents,
   ServerToClientEvents,
@@ -37,21 +38,27 @@ export interface GameLogEntry {
   answer?: "yes" | "no";
   guesserId?: string;
   guessedCharacterId?: string;
+  correct?: boolean;
 }
 
 const SESSION_KEY = "anime_who_session";
 // Long-lived: ties this browser's results to its stats and leaderboard spot.
 const PROFILE_KEY = "anime_who_profile";
 
+// The last tokens received, for when storage is blocked: a dropped connection
+// must still get its seat back. Storage wins, since other tabs share it.
+const memory = new Map<string, string>();
+
 function load(key: string): string | null {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(key) ?? memory.get(key) ?? null;
   } catch {
-    return null;
+    return memory.get(key) ?? null;
   }
 }
 
 function save(key: string, value: string): void {
+  memory.set(key, value);
   try {
     localStorage.setItem(key, value);
   } catch {

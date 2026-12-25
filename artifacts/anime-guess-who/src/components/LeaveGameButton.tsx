@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Flag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,28 +10,57 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useGame } from "@/context/GameContext";
 
-// Lets a player quit a game in progress, with a confirmation. During play the
-// server counts it as a loss (except against the computer).
-export const LeaveGameButton: React.FC<{ countsAsLoss: boolean; className?: string }> = ({ countsAsLoss, className }) => {
-  const { leaveGame } = useGame();
+// Lets a player quit a game in progress, with a confirmation (LeaveGameDialog).
+export const LeaveGameButton: React.FC<{ className?: string; label?: string }> = ({ className, label }) => {
+  const { setLeavePromptOpen } = useGame();
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Abandonner la partie" title="Abandonner" className={className}>
-          <Flag className="w-5 h-5" />
-        </Button>
-      </AlertDialogTrigger>
+    <Button
+      variant="ghost"
+      size={label ? "default" : "icon"}
+      aria-label={label ? undefined : "Abandonner la partie"}
+      title="Abandonner"
+      className={className}
+      onClick={() => setLeavePromptOpen(true)}
+    >
+      <Flag className="w-5 h-5" aria-hidden /> {label}
+    </Button>
+  );
+};
+
+// The confirmation, opened by the button above or by the browser's Back
+// button. During play the server counts leaving as a loss (except against the
+// computer).
+export const LeaveGameDialog: React.FC = () => {
+  const { phase, roomMode, opponentConnected, lastChanceFor, myPlayerId, pendingQuestion, leavePromptOpen, setLeavePromptOpen, leaveGame } = useGame();
+  const inGame = phase === "selection" || phase === "playing";
+  useEffect(() => {
+    if (!inGame) setLeavePromptOpen(false);
+  }, [inGame, setLeavePromptOpen]);
+  // A question must be answered in time: it takes over from the confirmation,
+  // which would otherwise cover it.
+  useEffect(() => {
+    if (pendingQuestion) setLeavePromptOpen(false);
+  }, [pendingQuestion, setLeavePromptOpen]);
+  // On my last chance the opponent has already found my character: leaving is
+  // a loss even if they are away.
+  const opponentMayForfeit = !opponentConnected && lastChanceFor !== myPlayerId;
+
+  return (
+    <AlertDialog open={leavePromptOpen && inGame} onOpenChange={setLeavePromptOpen}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Abandonner la partie ?</AlertDialogTitle>
           <AlertDialogDescription>
-            {countsAsLoss
-              ? "Ton adversaire gagnera la partie et elle comptera comme une défaite dans tes statistiques."
-              : "Tu reviendras à l’accueil et ton adversaire sera prévenu."}
+            {roomMode === "bot"
+              ? "Tu reviendras à l’accueil. Cette partie d’entraînement ne compte pas."
+              : phase === "selection"
+                ? "Tu reviendras à l’accueil et ton adversaire sera prévenu."
+                : opponentMayForfeit
+                  ? "Ton adversaire est déconnecté. Si tu pars et qu’il revient à temps, la partie comptera comme une défaite pour toi ; sinon, comme une victoire."
+                  : "Ton adversaire gagnera la partie et elle comptera comme une défaite dans tes statistiques."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

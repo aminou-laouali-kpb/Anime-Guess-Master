@@ -2,7 +2,8 @@ import type { Reaction } from "@workspace/game-protocol";
 import { type BotMemory, chooseBotMove, remainingCandidates } from "../bot";
 import { logger } from "../logger";
 import { TIME_SCALE } from "./config";
-import { allCharacters, opponentOf, pickRandomCharacterId } from "./rooms";
+import { characterById } from "./casts";
+import { opponentOf, pickRandomCharacterId } from "./rooms";
 import { askVerified, makeGuess, selectCharacter, startRematch } from "./rules";
 import { type Character, type Engine, type Player, type Room, isPlayerConnected } from "./state";
 
@@ -29,8 +30,9 @@ export function driveBot(ctx: Engine, room: Room): void {
   const bot = room.players.find((p) => p.isBot);
   if (!bot) return;
   const human = opponentOf(room, bot);
-  // The bot waits while its opponent is disconnected (the clock is paused too).
-  if (!human || !isPlayerConnected(ctx, human) || !ctx.rooms.has(room.code)) {
+  // The bot waits while its opponent is disconnected, watches a video or
+  // decides whether to continue.
+  if (!human || !isPlayerConnected(ctx, human) || !ctx.rooms.has(room.code) || room.adPause || room.extraLifePending) {
     cancelBot(room);
     return;
   }
@@ -68,18 +70,24 @@ export function driveBot(ctx: Engine, room: Room): void {
   }, delay);
 }
 
-function playBotTurn(ctx: Engine, room: Room, bot: Player): void {
-  // Only what the bot legitimately knows: the board and its own answers.
-  const memory: BotMemory = { answers: [], wrongGuesses: [], lives: bot.lives };
+// What a player can deduce from the log: verified answers and wrong guesses.
+export function memoryOf(room: Room, player: Player): BotMemory {
+  const memory: BotMemory = { answers: [], wrongGuesses: [], lives: player.lives };
   for (const entry of room.log) {
-    if (entry.type === "qna" && entry.askerId === bot.id && entry.verified && entry.attribute && entry.value) {
+    if (entry.type === "qna" && entry.askerId === player.id && entry.verified && entry.attribute && entry.value) {
       memory.answers.push({ attribute: entry.attribute, value: entry.value, answer: entry.answer });
-    } else if (entry.type === "guess" && entry.guesserId === bot.id) {
+    } else if (entry.type === "guess" && entry.guesserId === player.id && !entry.correct) {
       memory.wrongGuesses.push(entry.guessedCharacterId);
     }
   }
+  return memory;
+}
+
+function playBotTurn(ctx: Engine, room: Room, bot: Player): void {
+  // Only what the bot legitimately knows: the board and its own answers.
+  const memory = memoryOf(room, bot);
   const board = room.characterIds
-    .map((id) => allCharacters.find((c) => c.id === id))
+    .map(characterById)
     .filter((c): c is Character => Boolean(c));
 
   let move = chooseBotMove(board, memory, room.botLevel ?? "normal");

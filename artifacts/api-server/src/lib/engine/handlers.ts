@@ -1,6 +1,8 @@
 import type { Socket } from "socket.io";
 import { REACTIONS, type ClientToServerEvents, type LogEntry } from "@workspace/game-protocol";
 import { BOT_LEVELS, BOT_NAMES } from "../bot";
+import { type ClientInfo, OutdatedClientError, readClientInfo } from "../client-info";
+import { socketLimits } from "../limits";
 import { logger } from "../logger";
 import { TokenBucket, clientIp, networkKey } from "../rate-limit";
 import { MIN_RANKED_GAMES, getPlayerStats, statsEnabled } from "../stats";
@@ -8,73 +10,153 @@ import { driveBot } from "./bot-driver";
 import {
   EVENT_BURST,
   EVENTS_PER_SECOND,
+  FLOOD_WARNING_INTERVAL_MS,
   IDLE_TIMEOUT_MS,
-  MAX_CONNECTIONS_PER_IP,
   MAX_DROPPED_EVENTS,
   MAX_LIVES,
   MAX_QUESTIONS_PER_GAME,
-  MAX_SESSIONS,
   REACTION_COOLDOWN_MS,
+  WAITING_IDLE_TIMEOUT_MS,
 } from "./config";
-import { payloadOf, readAttribute, readCharacterId, readName, readString } from "./input";
+import {
+  TOKEN_RE,
+  cleanName,
+  isObjectionableQuestion,
+  payloadOf,
+  readAttribute,
+  readCharacterId,
+  readQuestion,
+  readString,
+  readTraitValue,
+} from "./input";
 import { joinQueue, removeFromQueue } from "./matchmaking";
 import { addToRoom, createRoom, dealBoard, emitRoomJoined, generateCode, opponentOf, snapshotFor } from "./rooms";
-import { askVerified, leaveRoom, makeGuess, selectCharacter, startRematch } from "./rules";
-import { attachSession, endSession, randomId } from "./sessions";
-import { type Engine, type GameSocket, type Player, type Room, emitToPlayer, roomOf } from "./state";
-import { startAwayClock, stopAwayClock, updateTimer } from "./timers";
+import { askVerified, leaveRoom, makeGuess, selectCharacter, settleForfeit, startRematch } from "./rules";
+import { declineExtraLife, pauseForAd, resumeAfterAd, useBotReward } from "./bot-rewards";
+import { blockOpponent, blockedBetween, keepFreeQuestion, opponentBlocked, reportOpponent } from "./safety";
+import { attachSession, closeSocket, evictAwaySession, holdSeat, randomId, sessionsOfNetwork } from "./sessions";
+import { type Engine, type GameSocket, type Player, type Room, emitToPlayer, isPlayerConnected, roomOf } from "./state";
+import { stopAwayClock, updateTimer } from "./timers";
 
 // Socket.IO entry points: connection limits, then one handler per client event.
 
-// Caps how many sockets one network (IPv4 address or IPv6 /64, see
-// networkKey) and the whole server can hold.
+const increment = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+
+function decrement(counts: Map<string, number>, key: string): void {
+  const count = (counts.get(key) ?? 1) - 1;
+  if (count > 0) counts.set(key, count);
+  else counts.delete(key);
+}
+
+// Refuses mobile apps that are too old, and caps how many sockets and sessions
+// one network (IPv4 address or IPv6 /64, see networkKey) and the whole server
+// can hold. A session outlives its socket while a seat is kept, so counting
+// sockets alone would let one address fill the server by reconnecting.
+// Browsers and mobile apps are counted apart: the app gets a higher cap per
+// network (carrier CGNAT) combined with a cap per profile.
 export function connectionGate(ctx: Engine) {
+  const limits = socketLimits();
   return (socket: GameSocket, next: (err?: Error) => void): void => {
     const ip = clientIp(socket.request);
-    const netKey = networkKey(ip);
-    if ((ctx.connectionsPerIp.get(netKey) ?? 0) >= MAX_CONNECTIONS_PER_IP) {
+    const auth = payloadOf(socket.handshake.auth);
+    let client: ClientInfo;
+    try {
+      client = readClientInfo(socket.request, auth);
+    } catch (err) {
+      if (!(err instanceof OutdatedClientError)) throw err;
+      next(err);
+      return;
+    }
+
+    // The connection closed meanwhile: Socket.IO would drop this socket without
+    // any "disconnect" event, and its slot below would never be given back.
+    if (socket.conn.readyState !== "open") {
+      next(new Error("closed"));
+      return;
+    }
+
+    const mobile = client.kind === "mobile";
+    const netKey = `${client.kind}:${networkKey(ip)}`;
+    const profileKey =
+      mobile && typeof auth["profile"] === "string" && TOKEN_RE.test(auth["profile"]) ? auth["profile"] : null;
+    // A player taking their seat back must not be refused, not even because of
+    // their own dead connection that still counts: they get some margin. A
+    // session holds one socket, so the cap on sessions bounds this too.
+    const resuming = typeof auth["token"] === "string" && ctx.sessions.has(auth["token"]);
+    const margin = resuming ? 2 : 1;
+    const maxConnections = mobile ? limits.maxConnectionsPerIpMobile : limits.maxConnectionsPerIp;
+    if (
+      (ctx.connectionsPerNetwork.get(netKey) ?? 0) >= maxConnections * margin ||
+      (profileKey &&
+        (ctx.connectionsPerProfile.get(profileKey) ?? 0) >= limits.maxConnectionsPerProfile * margin) ||
+      (!resuming && sessionsOfNetwork(ctx, netKey) >= maxConnections * 2 && !evictAwaySession(ctx, netKey))
+    ) {
       next(new Error("too_many_connections"));
       return;
     }
-    const auth = payloadOf(socket.handshake.auth);
-    const resuming = typeof auth["token"] === "string" && ctx.sessions.has(auth["token"]);
-    if (!resuming && ctx.sessions.size >= MAX_SESSIONS) {
+    if (!resuming && ctx.sessions.size >= limits.maxSessions) {
       next(new Error("server_full"));
       return;
     }
     socket.data.ip = ip;
+    socket.data.client = client;
     socket.data.netKey = netKey;
-    ctx.connectionsPerIp.set(netKey, (ctx.connectionsPerIp.get(netKey) ?? 0) + 1);
+    increment(ctx.connectionsPerNetwork, netKey);
+    if (profileKey) increment(ctx.connectionsPerProfile, profileKey);
+    // Whichever comes first: "disconnect" is not sent for a socket whose
+    // connection closes before the "connection" event.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      decrement(ctx.connectionsPerNetwork, netKey);
+      if (profileKey) decrement(ctx.connectionsPerProfile, profileKey);
+    };
+    socket.conn.once("close", release);
+    socket.once("disconnect", release);
     next();
   };
 }
 
 export function handleConnection(ctx: Engine, socket: GameSocket): void {
   const { io } = ctx;
-  const session = attachSession(ctx, socket);
+  const { session, wasAway } = attachSession(ctx, socket);
   const bucket = new TokenBucket(EVENT_BURST, EVENTS_PER_SECOND);
-  let droppedEvents = 0;
+  const dropAllowance = new TokenBucket(MAX_DROPPED_EVENTS, EVENTS_PER_SECOND);
+  let lastFloodWarningAt = 0;
   let lastActivityAt = Date.now();
 
-  // Idle check: re-armed until the socket is in a game or goes away.
-  const isIdle = () => {
-    if (ctx.queue.includes(session.token)) return false;
+  // Idle check: re-armed until the socket goes away. Null: in a game or queue.
+  const idleLimit = (): number | null => {
+    if (ctx.queue.includes(session.token)) return null;
     const room = roomOf(ctx, session);
-    return !room || room.phase === "waiting";
+    if (room?.phase === "waiting") return WAITING_IDLE_TIMEOUT_MS;
+    return !room || room.phase === "ended" ? IDLE_TIMEOUT_MS : null;
   };
+  // What the player is doing. Time spent waiting or watching a game doesn't
+  // count against the end screen (or the next step) that follows.
+  const currentStage = () => {
+    const room = roomOf(ctx, session);
+    return room ? `${room.code}:${room.round}:${room.phase}` : ctx.queue.includes(session.token) ? "queue" : "home";
+  };
+  let stage = currentStage();
   let idleTimer: NodeJS.Timeout | null = null;
   const checkIdle = () => {
     idleTimer = null;
     // Another tab took over: that socket is the one being watched now.
     if (!socket.connected || session.socketId !== socket.id) return;
+    if (stage !== currentStage()) {
+      stage = currentStage();
+      lastActivityAt = Date.now();
+    }
     const quietFor = Date.now() - lastActivityAt;
-    const idle = isIdle();
-    if (idle && quietFor >= IDLE_TIMEOUT_MS) {
-      socket.emit("error", { message: "Déconnecté après un long moment d’inactivité. Recharge la page pour rejouer." });
-      socket.disconnect(true);
+    const limit = idleLimit();
+    if (limit !== null && quietFor >= limit) {
+      closeSocket(socket, "idle");
       return;
     }
-    idleTimer = setTimeout(checkIdle, idle ? IDLE_TIMEOUT_MS - quietFor : IDLE_TIMEOUT_MS);
+    // At least this often: the limit changes with the room.
+    idleTimer = setTimeout(checkIdle, limit === null ? IDLE_TIMEOUT_MS : Math.min(IDLE_TIMEOUT_MS, limit - quietFor));
   };
   idleTimer = setTimeout(checkIdle, IDLE_TIMEOUT_MS);
 
@@ -86,30 +168,35 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   socket.use((_packet, next) => {
     lastActivityAt = Date.now();
     if (bucket.take()) {
-      droppedEvents = 0;
       next();
       return;
     }
-    droppedEvents += 1;
-    if (droppedEvents === 1) {
-      socket.emit("error", { message: "Doucement ! Trop d’actions d’un coup." });
-    }
-    if (droppedEvents > MAX_DROPPED_EVENTS) {
+    if (!socket.connected) return; // packets still in the pipe
+    if (!dropAllowance.take()) {
       logger.warn({ ip: socket.data.ip }, "Disconnecting flooding client");
-      socket.disconnect(true);
+      closeSocket(socket, "flood");
+      return;
+    }
+    if (Date.now() - lastFloodWarningAt >= FLOOD_WARNING_INTERVAL_MS) {
+      lastFloodWarningAt = Date.now();
+      socket.emit("error", { message: "Doucement ! Trop d’actions d’un coup." });
     }
     // Not calling next(): the packet is dropped.
   });
 
   // The event name must exist in the contract. The payload stays untyped on
   // purpose: it comes from the client, so each handler validates it itself.
+  // An acknowledgement, when the client asks for one, follows everything the
+  // handler sent.
   function on(event: keyof ClientToServerEvents, handler: (payload: Record<string, unknown>) => void) {
-    (socket as Socket).on(event, (raw: unknown) => {
+    (socket as Socket).on(event, (...args: unknown[]) => {
       try {
-        handler(payloadOf(raw));
+        handler(payloadOf(args[0]));
       } catch (err) {
         logger.error({ err, event }, "Socket handler failed");
       }
+      const ack = args.at(-1);
+      if (typeof ack === "function") ack();
     });
   }
 
@@ -121,7 +208,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   }
 
   try {
-    socket.emit("session", { token: session.token, playerId: session.playerId });
+    socket.emit("session", { token: session.token, playerId: session.playerId, client: session.client.kind });
     socket.emit("profile", { token: session.profileToken });
 
     const restored = currentRoomAndPlayer();
@@ -129,7 +216,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       stopAwayClock(restored.player);
       socket.join(restored.room.code);
       const opponent = opponentOf(restored.room, restored.player);
-      if (opponent) emitToPlayer(ctx, opponent, "opponent_reconnected");
+      if (opponent && wasAway) emitToPlayer(ctx, opponent, "opponent_reconnected");
       // Resume the paused clock BEFORE taking the snapshot, so the state we
       // send already carries the time left (instead of "no clock" followed
       // by a separate timer event).
@@ -138,6 +225,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     socket.emit("state_sync", {
       room: restored ? snapshotFor(ctx, restored.room, restored.player) : null,
     });
+    if (restored) settleForfeit(ctx, restored.room, restored.player, true);
   } catch (err) {
     logger.error({ err }, "Failed to restore session");
   }
@@ -152,7 +240,14 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   // ── Join matchmaking queue ───────────────────────────────────────────────
   on("join_lobby", ({ name }) => {
     if (refuseNewGame()) return;
-    session.name = readName(name);
+    // Sent twice (once buffered while connecting): the first one may already
+    // have found an opponent. Show that game instead of forfeiting it.
+    const current = currentRoomAndPlayer();
+    if (current && (current.room.phase === "selection" || current.room.phase === "playing")) {
+      socket.emit("state_sync", { room: snapshotFor(ctx, current.room, current.player) });
+      return;
+    }
+    session.name = cleanName(name);
     leaveRoom(ctx, session);
 
     const position = joinQueue(ctx, session);
@@ -160,15 +255,16 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   });
 
   // ── Play against the computer ────────────────────────────────────────────
-  on("play_vs_bot", ({ name, level }) => {
+  on("play_vs_bot", ({ name, level, extraLife }) => {
     if (refuseNewGame()) return;
     const botLevel = BOT_LEVELS.find((l) => l === level) ?? "normal";
-    session.name = readName(name);
+    session.name = cleanName(name);
     removeFromQueue(ctx, session.token);
     leaveRoom(ctx, session);
 
     const room = createRoom(generateCode(ctx), "bot");
     room.botLevel = botLevel;
+    room.extraLifeWanted = extraLife === true;
     ctx.rooms.set(room.code, room);
     addToRoom(ctx, room, session);
     room.players.push({
@@ -176,6 +272,8 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       token: `bot:${randomId(12)}`, // never matches a session
       profileToken: "",
       ip: "",
+      client: "web",
+      deviceKey: null,
       isBot: true,
       name: BOT_NAMES[botLevel],
       selectedCharacterId: null,
@@ -187,7 +285,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       turnMs: 0,
     });
     room.phase = "selection";
-    room.characterIds = dealBoard();
+    room.characterIds = dealBoard(room);
     emitRoomJoined(ctx, room);
     updateTimer(ctx, room);
   });
@@ -195,7 +293,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   // ── Create private room ──────────────────────────────────────────────────
   on("create_room", ({ name }) => {
     if (refuseNewGame()) return;
-    session.name = readName(name);
+    session.name = cleanName(name);
     removeFromQueue(ctx, session.token);
     leaveRoom(ctx, session);
 
@@ -224,15 +322,23 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       socket.emit("error", { message: "La partie a déjà commencé." });
       return;
     }
+    const host = ctx.sessions.get(room.players[0]!.token);
+    if (host && blockedBetween(host, session)) {
+      // Same answer as a wrong code: says nothing about the block.
+      socket.emit("error", { message: "Partie introuvable. Vérifie le code et réessaie." });
+      return;
+    }
 
-    session.name = readName(name);
+    session.name = cleanName(name);
     removeFromQueue(ctx, session.token);
     leaveRoom(ctx, session);
 
     addToRoom(ctx, room, session);
     room.phase = "selection";
-    room.characterIds = dealBoard();
+    room.characterIds = dealBoard(room);
     emitRoomJoined(ctx, room);
+    // The host is away (sending the code): their normal grace period starts now.
+    if (host && !host.socketId) holdSeat(ctx, host, room);
     updateTimer(ctx, room);
   });
 
@@ -300,8 +406,9 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     // Verified question: answered right away from the opponent's real character.
     const attr = readAttribute(attribute);
     if (attr) {
-      const asked = readString(value, 60);
+      const asked = readTraitValue(attr, value);
       if (asked) askVerified(ctx, room, player, attr, asked);
+      else socket.emit("error", { message: "Cette question n’existe pas. Choisis une autre valeur." });
       return;
     }
 
@@ -311,11 +418,24 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       return;
     }
 
-    const q = readString(question, 200);
-    if (!q) return;
+    if (ctx.sessions.get(opponent.token)?.verifiedOnly) {
+      socket.emit("error", { message: "Ton adversaire n’accepte que les questions vérifiées." });
+      return;
+    }
+
+    const q = readQuestion(question);
+    if (!q) {
+      socket.emit("error", { message: "Ta question est vide." });
+      return;
+    }
+    if (isObjectionableQuestion(q)) {
+      socket.emit("error", { message: "Cette question ne peut pas être envoyée. Reformule-la." });
+      return;
+    }
 
     room.pendingQuestion = q;
     room.pendingAskerId = player.id;
+    keepFreeQuestion(room, player, q);
 
     emitToPlayer(ctx, opponent, "question_asked", { question: q, askerId: player.id });
     socket.emit("awaiting_answer", { question: q });
@@ -396,12 +516,61 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     ];
   });
 
+  // ── Moderation: report or block the opponent (Apple guideline 1.2) ───────
+  on("report_player", ({ reason }) => {
+    const current = currentRoomAndPlayer();
+    const ok = current && reportOpponent(session, current.room, current.player, reason);
+    if (ok !== null) socket.emit("player_reported", { ok });
+  });
+
+  on("block_player", () => {
+    const current = currentRoomAndPlayer();
+    const blocked = current && blockOpponent(session, current.room, current.player);
+    if (blocked) socket.emit("player_blocked", blocked);
+  });
+
+  on("set_verified_only", ({ enabled }) => {
+    if (typeof enabled === "boolean") session.verifiedOnly = enabled;
+  });
+
+  // ── Rewarded videos against the computer ─────────────────────────────────
+  const withBot = (act: (room: Room, player: Player) => void) => {
+    const current = currentRoomAndPlayer();
+    if (current?.room.mode === "bot") act(current.room, current.player);
+  };
+  on("use_bot_hint", ({ nonce }) => {
+    withBot((room, player) => void useBotReward(ctx, room, player, "hint", nonce));
+  });
+  on("use_bot_extra_life", ({ nonce }) => {
+    withBot((room, player) => void useBotReward(ctx, room, player, "extra_life", nonce));
+  });
+  on("decline_extra_life", () => withBot((room, player) => declineExtraLife(ctx, room, player)));
+  on("bot_ad_pause", () => withBot((room) => pauseForAd(ctx, room)));
+  on("bot_ad_resume", () => withBot((room) => resumeAfterAd(ctx, room)));
+
   // ── Rematch ──────────────────────────────────────────────────────────────
+  // The opponent asked first. If they dropped out since, wait for them: the
+  // new game would start against an empty seat.
+  function acceptRematch(room: Room, player: Player): void {
+    const opponent = opponentOf(room, player);
+    if (!opponent || !isPlayerConnected(ctx, opponent)) {
+      socket.emit("error", { message: "Ton adversaire est déconnecté : attends son retour." });
+      return;
+    }
+    startRematch(ctx, room);
+  }
+
   on("request_rematch", () => {
     const current = currentRoomAndPlayer();
     if (!current || current.room.phase !== "ended" || current.room.players.length < 2) return;
+    if (opponentBlocked(ctx, current.room, current.player)) return;
     if (refuseNewGame()) return;
 
+    // Both asked at the same time: that's a yes.
+    if (current.room.rematchRequestedBy && current.room.rematchRequestedBy !== current.player.id) {
+      acceptRematch(current.room, current.player);
+      return;
+    }
     current.room.rematchRequestedBy = current.player.id;
     io.to(current.room.code).emit("rematch_requested", { byPlayerId: current.player.id });
     driveBot(ctx, current.room); // the computer always accepts
@@ -414,17 +583,14 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
     if (room.phase !== "ended" || room.players.length < 2) return;
     // Only the player who did *not* ask can accept.
     if (!room.rematchRequestedBy || room.rematchRequestedBy === player.id) return;
+    if (opponentBlocked(ctx, room, player)) return;
     if (refuseNewGame()) return;
-    startRematch(ctx, room);
+    acceptRematch(room, player);
   });
 
   // ── Disconnect ───────────────────────────────────────────────────────────
   socket.on("disconnect", () => {
     if (idleTimer) clearTimeout(idleTimer);
-    const netKey = socket.data.netKey as string;
-    const count = (ctx.connectionsPerIp.get(netKey) ?? 1) - 1;
-    if (count > 0) ctx.connectionsPerIp.set(netKey, count);
-    else ctx.connectionsPerIp.delete(netKey);
 
     try {
       // A newer tab took over this session: nothing to clean up.
@@ -438,20 +604,8 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
         return;
       }
 
-      const graceMs = startAwayClock(room, room.players.find((p) => p.token === session.token));
-      socket.to(room.code).emit("opponent_disconnected", {
-        graceSeconds: graceMs / 1000,
-      });
+      holdSeat(ctx, session, room);
       updateTimer(ctx, room); // pauses the clock until they're back
-      session.disconnectTimer = setTimeout(() => {
-        session.disconnectTimer = null;
-        if (session.socketId) return;
-        try {
-          endSession(ctx, session);
-        } catch (err) {
-          logger.error({ err }, "Failed to end session");
-        }
-      }, graceMs);
     } catch (err) {
       logger.error({ err }, "Disconnect handler failed");
     }

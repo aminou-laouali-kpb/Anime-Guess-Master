@@ -11,7 +11,7 @@ Jeu en ligne à deux joueurs, en français, inspiré de *Qui est-ce ?*. Chacun c
 - **Dernière chance** : quand le premier joueur trouve, l’autre a une dernière devinette ; s’il trouve aussi, c’est une égalité.
 - **Statistiques et classement Elo**, sans compte (base Postgres optionnelle).
 - **Réactions emoji**, reconnexion transparente (45 s de grâce), chronos par tour.
-- Une centaine de personnages (Naruto, One Piece, Jujutsu Kaisen, Spy x Family, Evangelion…), grilles équilibrées en genre.
+- Plus de 160 personnages célèbres (Naruto, One Piece, Jujutsu Kaisen, Spy x Family, Evangelion…), grilles équilibrées en genre. Les parties où joue l’app mobile utilisent un autre casting : des personnages originaux.
 
 ## Pile technique
 

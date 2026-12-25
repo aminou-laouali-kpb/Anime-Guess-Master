@@ -60,8 +60,8 @@ export const AskDialog: React.FC<{
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex flex-col p-0 gap-0 overflow-hidden">
+        <DialogHeader className="shrink-0 px-6 pt-6 pb-3 short:px-4 short:pt-3 short:pb-1 [&>p]:short:hidden">
           <DialogTitle className="font-display text-2xl">Poser une question</DialogTitle>
           <DialogDescription>
             {askMode === "verified"
@@ -70,7 +70,7 @@ export const AskDialog: React.FC<{
           </DialogDescription>
         </DialogHeader>
 
-        {!vsBot && <div className="grid grid-cols-2 gap-1 p-1 bg-muted rounded-lg" role="tablist" aria-label="Type de question">
+        {!vsBot && <div className="shrink-0 grid grid-cols-2 gap-1 p-1 mx-6 short:mx-4 bg-muted rounded-lg" role="tablist" aria-label="Type de question">
           {ASK_MODES.map(mode => (
             <button
               key={mode}
@@ -94,10 +94,11 @@ export const AskDialog: React.FC<{
           ))}
         </div>}
 
-        <form onSubmit={handleAsk} className="space-y-4 mt-2">
+        {/* Only the choices scroll: the question and Envoyer stay in view. */}
+        <form onSubmit={handleAsk} className="flex flex-col min-h-0 flex-1">
           <div
             {...(vsBot ? {} : { role: "tabpanel", id: `${tabsId}-panel`, "aria-labelledby": `${tabsId}-tab-${askMode}` })}
-            className="space-y-4"
+            className="space-y-4 min-h-0 overflow-y-auto px-6 py-3 short:px-4 short:py-2"
           >
           {askMode === "verified" || vsBot ? (
             <>
@@ -138,9 +139,6 @@ export const AskDialog: React.FC<{
                 })}
               </div>
               <p className="text-[11px] text-muted-foreground -mt-2">Entre parenthèses : combien de tes personnages restants ont ce trait.</p>
-              <p className="min-h-6 text-center font-bold italic" aria-live="polite">
-                {askValue ? `« ${questionText(askAttribute, askValue)} »` : "Choisis une réponse possible ci-dessus."}
-              </p>
             </>
           ) : (
             <Input
@@ -154,11 +152,16 @@ export const AskDialog: React.FC<{
             />
           )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border px-6 py-3 short:px-4 short:py-2 gap-2 flex-col sm:flex-col sm:space-x-0 short:flex-row short:items-center">
+            {(askMode === "verified" || vsBot) && (
+              <p className="min-h-6 flex-1 text-center text-sm font-bold italic" aria-live="polite">
+                {askValue ? `« ${questionText(askAttribute, askValue)} »` : "Choisis une réponse possible ci-dessus."}
+              </p>
+            )}
             <Button
               type="submit"
               disabled={offline || (askMode === "verified" || vsBot ? !askValue : !freeQuestion.trim())}
-              className="w-full h-12 text-lg font-bold"
+              className="w-full h-12 short:h-10 short:w-40 text-lg font-bold"
             >
               Envoyer
             </Button>

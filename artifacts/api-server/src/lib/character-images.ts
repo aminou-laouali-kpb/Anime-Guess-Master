@@ -1,7 +1,7 @@
 import { logger } from "./logger";
-import cachedImageFile from "../data/character-images.json" assert { type: "json" };
+import cachedImageFile from "../data/character-images.json" with { type: "json" };
 
-// Character portraits come from AniList's public API. To avoid a ~25 s lookup
+// Character portraits come from AniList's public API. To avoid a long lookup (several minutes)
 // at every startup (boards dealt meanwhile had no pictures), resolved URLs are
 // committed in data/character-images.json (id -> URL) and used right away;
 // AniList is only asked about characters missing from that file. Regenerate
@@ -27,6 +27,32 @@ interface AniListCharacter {
 const ANILIST_URL = "https://graphql.anilist.co";
 const BATCH_SIZE = 6;
 const DELAY_BETWEEN_BATCHES_MS = 1_500;
+// AniList allows about 30 lookups a minute and counts each character of a
+// batch: past that it answers 429 until the minute is over.
+const RATE_LIMIT_RETRIES = 3;
+const DEFAULT_RETRY_AFTER_S = 60;
+
+// Characters AniList only finds under another spelling (id -> name to search).
+export const ANILIST_NAMES: Record<string, string> = {
+  "hinata-hyuga": "Hinata Hyuuga",
+  "levi-ackerman": "Levi",
+  "tanjiro-kamado": "Tanjirou Kamado",
+  "sosuke-aizen": "Sousuke Aizen",
+  "yoruichi-shihoin": "Yoruichi Shihouin",
+  "hisoka-morrow": "Hisoka",
+  "kallen-kozuki": "Kallen Stadtfeld",
+  "senku-ishigami": "Senkuu Ishigami",
+  "yuji-itadori": "Yuuji Itadori",
+  "ryomen-sukuna": "Sukuna",
+  "kojiro-sasaki": "Kojirou Sasaki",
+  "shin": "Xin Li",
+  "yuki-sohma": "Yuki Souma",
+  "seishiro-nagi": "Seishirou Nagi",
+  "shotaro-kaneda": "Shoutarou Kaneda",
+  "aqua-hoshino": "Aquamarine Hoshino",
+  "manjiro-sano": "Manjirou Sano",
+  "ryuguji-ken": "Draken",
+};
 
 const imageUrls = new Map<string, string>();
 
@@ -66,20 +92,29 @@ function appearsIn(anime: string, candidate: AniListCharacter): boolean {
 function buildQuery(batch: CharacterRef[]): { query: string; variables: Record<string, string> } {
   const variables: Record<string, string> = {};
   const fields = batch.map((c, i) => {
-    variables[`s${i}`] = c.name;
+    variables[`s${i}`] = ANILIST_NAMES[c.id] ?? c.name;
     return `c${i}: Page(perPage: 5) { characters(search: $s${i}) { image { large } media(perPage: 5) { nodes { title { romaji english } } } } }`;
   });
   const params = batch.map((_, i) => `$s${i}: String`).join(", ");
   return { query: `query (${params}) { ${fields.join(" ")} }`, variables };
 }
 
+async function askAniList(batch: CharacterRef[]): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(ANILIST_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(buildQuery(batch)),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status !== 429 || attempt === RATE_LIMIT_RETRIES) return res;
+    const seconds = Number(res.headers.get("retry-after")) || DEFAULT_RETRY_AFTER_S;
+    await new Promise((r) => setTimeout(r, (Math.min(seconds, 120) + 1) * 1000));
+  }
+}
+
 async function fetchBatch(batch: CharacterRef[], found: Map<string, string>): Promise<void> {
-  const res = await fetch(ANILIST_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(buildQuery(batch)),
-    signal: AbortSignal.timeout(15_000),
-  });
+  const res = await askAniList(batch);
   if (!res.ok) throw new Error(`AniList responded ${res.status}`);
 
   const body = (await res.json()) as {

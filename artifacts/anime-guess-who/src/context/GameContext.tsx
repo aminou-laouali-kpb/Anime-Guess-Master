@@ -1,5 +1,15 @@
 import React, { createContext, useContext, useEffect, useReducer, useState, useCallback, useMemo, useRef } from "react";
-import { socket, saveSessionToken, saveProfileToken, BotLevel, Reaction } from "../lib/socket";
+import {
+  socket,
+  saveSessionToken,
+  saveProfileToken,
+  type BotLevel,
+  type Reaction,
+  type ServerToClientEvents,
+} from "../lib/socket";
+import { clearInvite, pendingInvite } from "../lib/invite";
+import { readAlertsMuted, saveAlertsMuted } from "../lib/alerts";
+import { useGameAlerts } from "../hooks/use-game-alerts";
 import type { VerifiableAttribute } from "../lib/questions";
 import { toast } from "sonner";
 import { gameReducer, initialGameState, type GameState } from "./gameReducer";
@@ -14,9 +24,19 @@ export interface LiveReaction {
 
 const MUTE_KEY = "anime_who_mute_reactions";
 const REACTION_LIFETIME_MS = 2600;
+const LEAVE_RETRY_MS = 5000;
+
+interface Link {
+  synced: boolean; // connected, and the server said where we stand (state_sync)
+  leaving: object | null; // leave_room sent, not acknowledged yet
+  left: boolean; // we left while offline: the server must still be told
+  pendingStart: (() => void) | null; // a game asked for while not ready
+}
 
 interface GameContextType extends GameState {
   reactionsMuted: boolean; // hide the opponent's reactions
+  soundsMuted: boolean; // no sound or vibration
+  leavePromptOpen: boolean; // "Abandonner la partie ?"
   myName: string;
   setMyName: (name: string) => void;
   joinQueue: () => void;
@@ -35,6 +55,8 @@ interface GameContextType extends GameState {
   refreshMyStats: () => void;
   sendReaction: (emoji: Reaction) => void;
   setReactionsMuted: (muted: boolean) => void;
+  setSoundsMuted: (muted: boolean) => void;
+  setLeavePromptOpen: (open: boolean) => void;
 }
 
 const GameContext = createContext<GameContextType | null>(null);
@@ -74,6 +96,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const reactionsMutedRef = useRef(reactionsMuted);
   reactionsMutedRef.current = reactionsMuted;
   const reactionIdRef = useRef(0);
+  const [soundsMuted, setSoundsMutedState] = useState(readAlertsMuted);
+  const [leavePromptOpen, setLeavePromptOpen] = useState(false);
+  useGameAlerts(state, soundsMuted);
 
   // Socket listeners are registered once; their side effects read the live
   // state from here.
@@ -92,55 +117,178 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setMyNameState(name);
   }, []);
 
+  // The state of our link with the server, outside React: it must be right in
+  // the very instant between two socket events.
+  const [link] = useState<Link>(() => ({ synced: false, leaving: null, left: false, pendingStart: null }));
+
+  const runPendingStart = useCallback(() => {
+    const start = link.pendingStart;
+    link.pendingStart = null;
+    start?.();
+  }, [link]);
+
+  // Tells the server we left. Until its ack, whatever it sends is about the
+  // room we just left, and a new game waits. No ack at all means a dead
+  // connection not noticed yet (onDisconnect takes over) or a message dropped
+  // by the flood limiter (sent again): never assume the server knows.
+  const leaveOnServer = useCallback(() => {
+    const leaving = {};
+    link.leaving = leaving;
+    const send = () => {
+      if (link.leaving !== leaving) return;
+      socket.emit("leave_room", () => {
+        if (link.leaving !== leaving) return;
+        link.leaving = null;
+        runPendingStart();
+      });
+      setTimeout(send, LEAVE_RETRY_MS);
+    };
+    send();
+  }, [link, runPendingStart]);
+
+  // Starts a game now or, when the server isn't ready to hear it, as soon as
+  // it is. Never through socket.io's own buffer: it would be sent before the
+  // server told us where we stand, and sent again after that.
+  const startWhenReady = useCallback((start: () => void) => {
+    if (link.synced && !link.leaving) start();
+    else link.pendingStart = start;
+  }, [link]);
+
   useEffect(() => {
     const isMe = (playerId: string) => playerId === stateRef.current.myPlayerId;
+    const cleanups: (() => void)[] = [];
+    function on<E extends keyof ServerToClientEvents>(event: E, handler: ServerToClientEvents[E]) {
+      socket.on(event, handler as never);
+      cleanups.push(() => socket.off(event, handler as never));
+    }
+    // Everything about a room or the queue. Between leave_room and its ack
+    // these were sent before the server knew we left: applying them would
+    // bring back a screen that no longer exists on the server.
+    function onRoom<E extends keyof ServerToClientEvents>(event: E, handler: ServerToClientEvents[E]) {
+      on(event, ((...args: unknown[]) => {
+        if (!link.leaving) (handler as (...a: unknown[]) => void)(...args);
+      }) as ServerToClientEvents[E]);
+    }
 
-    socket.on("connect", () => dispatch({ type: "connected" }));
-    socket.on("disconnect", (reason) => {
-      // "io server disconnect": the server hung up (e.g. the game was opened
-      // in another tab). socket.io won't retry that one by itself.
-      dispatch({ type: "disconnected", replaced: reason === "io server disconnect" });
+    let lastError: { message: string; at: number } | null = null;
+    let closed: { reason: "replaced" | "idle" | "flood"; message: string } | null = null;
+    let refusals = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const onConnect = () => {
+      clearTimeout(retryTimer);
+      refusals = 0;
+      closed = null;
+      lastError = null;
+      dispatch({ type: "connected" });
+    };
+    const onDisconnect = (reason: string) => {
+      link.synced = false;
+      // The leave_room may not have arrived: leave again once reconnected.
+      if (link.leaving) link.left = true;
+      link.leaving = null;
+      // "io server disconnect": the server hung up on purpose, socket.io won't
+      // retry by itself. Doing it after a tab takeover would make the two tabs
+      // steal the seat from each other in turn, so only "idle" may.
+      const byServer = reason === "io server disconnect";
+      if (byServer && closed?.reason === "idle") {
+        dispatch({ type: "idle_disconnected" });
+        return;
+      }
+      const why = closed?.message ?? (lastError && Date.now() - lastError.at < 2000 ? lastError.message : null);
+      dispatch({ type: "disconnected", replaced: byServer, message: byServer ? why : null });
+    };
+    const onConnectError = (err: Error) => {
+      if (socket.active) return; // network trouble: socket.io retries by itself
+      // Refused by the server (too many connections…): it's up to us to retry.
+      dispatch({
+        type: "connection_refused",
+        message:
+          err.message === "too_many_connections"
+            ? "Trop de connexions depuis ton réseau : ferme quelques onglets. Nouvel essai automatique…"
+            : err.message === "server_full"
+              ? "Le serveur est complet : nouvel essai automatique…"
+              : "Connexion refusée par le serveur : nouvel essai automatique…",
+      });
+      const delay = Math.min(60_000, 5_000 * 2 ** refusals) * (0.8 + Math.random() * 0.4);
+      refusals += 1;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => socket.connect(), delay);
+    };
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onConnectError);
+    cleanups.push(() => {
+      clearTimeout(retryTimer);
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onConnectError);
     });
 
-    socket.on("session", ({ token, playerId }) => {
+    on("session_closed", (payload) => { closed = payload; });
+
+    on("session", ({ token, playerId }) => {
       saveSessionToken(token);
       dispatch({ type: "session", playerId });
     });
 
-    socket.on("profile", ({ token }) => {
+    on("profile", ({ token }) => {
       saveProfileToken(token);
       socket.emit("get_my_stats");
     });
 
-    socket.on("my_stats", (stats) => dispatch({ type: "my_stats", stats }));
+    on("my_stats", (stats) => dispatch({ type: "my_stats", stats }));
 
-    socket.on("rating_update", (update) => {
+    onRoom("rating_update", (update) => {
       dispatch({ type: "rating_update", update });
       socket.emit("get_my_stats");
     });
 
     // Sent on every (re)connection: either our seat in a game, or nothing.
-    socket.on("state_sync", ({ room }) => {
-      if (!room) {
-        const current = stateRef.current.phase;
-        if (current === "queue") {
-          // The server drops queued players on disconnect: get back in line.
-          socket.emit("join_lobby", { name: myNameRef.current });
-        } else if (current !== "home") {
-          toast.error("Connexion perdue. Ta partie n’a pas pu être récupérée.");
+    on("state_sync", ({ room }) => {
+      const left = link.left;
+      link.synced = true;
+      link.left = false;
+      link.leaving = null;
+      const { phase, roomCode } = stateRef.current;
+
+      if (room) {
+        const inGame = room.phase === "selection" || room.phase === "playing";
+        const invite = pendingInvite();
+        // An old result or an empty lobby must not hide a fresh invitation.
+        const invitedElsewhere = invite !== "" && phase === "home" && room.code !== invite;
+        if (left || (!inGame && (link.pendingStart || invitedElsewhere))) {
+          leaveOnServer(); // then runs the pending start, if any
+          return;
         }
+        // A game in progress wins over a tap made before we knew about it.
+        link.pendingStart = null;
+        if (room.code === invite) clearInvite();
+        if (room.phase === "ended") toast.dismiss();
+      } else if (link.pendingStart) {
+        runPendingStart();
+        return;
+      } else if (phase === "queue") {
+        // The server drops queued players on disconnect: get back in line.
+        socket.emit("join_lobby", { name: myNameRef.current });
+      } else if (phase === "lobby" && !roomCode) {
+        socket.emit("create_room", { name: myNameRef.current });
+      } else if (phase === "lobby") {
+        toast.error("Ta partie privée a expiré. Crée-en une nouvelle.");
+      } else if (phase === "selection" || phase === "playing") {
+        toast.error("Connexion perdue. Ta partie n’a pas pu être récupérée.");
       }
       dispatch({ type: "state_sync", room, now: Date.now() });
     });
 
-    socket.on("in_queue", ({ position }) => dispatch({ type: "in_queue", position }));
-    socket.on("room_created", ({ code }) => dispatch({ type: "room_created", code }));
-    socket.on("room_joined", ({ code, players, characters, mode }) => {
+    onRoom("in_queue", ({ position }) => dispatch({ type: "in_queue", position }));
+    onRoom("room_created", ({ code }) => dispatch({ type: "room_created", code }));
+    onRoom("room_joined", ({ code, players, characters, mode }) => {
       dispatch({ type: "room_joined", code, players, characters, mode });
     });
-    socket.on("opponent_ready", () => dispatch({ type: "opponent_ready" }));
+    onRoom("opponent_ready", () => dispatch({ type: "opponent_ready" }));
 
-    socket.on("reaction", ({ playerId, emoji }) => {
+    onRoom("reaction", ({ playerId, emoji }) => {
       if (!isMe(playerId) && reactionsMutedRef.current) return;
       const id = ++reactionIdRef.current;
       // Keep only the last few on screen so spam can't flood it.
@@ -148,15 +296,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setTimeout(() => setReactions(prev => prev.filter(r => r.id !== id)), REACTION_LIFETIME_MS);
     });
 
-    socket.on("timer", (timer) => dispatch({ type: "timer", timer, now: Date.now() }));
+    onRoom("timer", (timer) => dispatch({ type: "timer", timer, now: Date.now() }));
 
-    socket.on("character_assigned", ({ characterId }) => {
+    onRoom("character_assigned", ({ characterId }) => {
       dispatch({ type: "character_assigned", characterId });
       const name = stateRef.current.characters.find(c => c.id === characterId)?.name;
       toast.info(`Temps écoulé ! Ton personnage, choisi au hasard : ${name ?? "?"}.`, { duration: 6000 });
     });
 
-    socket.on("turn_timeout", ({ playerId, lives, currentTurnPlayerId, while: during }) => {
+    onRoom("turn_timeout", ({ playerId, lives, currentTurnPlayerId, while: during }) => {
       dispatch({ type: "turn_timeout", playerId, lives, currentTurnPlayerId, logId: newLogId() });
       if (isMe(playerId)) {
         toast.error(during === "answering"
@@ -167,24 +315,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    socket.on("connect_error", (err) => {
-      if (err.message === "too_many_connections") {
-        toast.error("Trop de connexions depuis ton réseau. Ferme quelques onglets et réessaie.");
-      } else if (err.message === "server_full") {
-        toast.error("Le serveur est complet pour le moment. Réessaie dans un instant.");
-      }
-    });
-
-    socket.on("game_start", ({ currentTurnPlayerId, players }) => {
+    onRoom("game_start", ({ currentTurnPlayerId, players }) => {
       dispatch({ type: "game_start", currentTurnPlayerId, players });
     });
-    socket.on("question_asked", ({ question }) => dispatch({ type: "question_asked", question }));
-    socket.on("awaiting_answer", ({ question }) => dispatch({ type: "awaiting_answer", question }));
-    socket.on("question_answered", ({ currentTurnPlayerId, ...entry }) => {
+    onRoom("question_asked", ({ question }) => dispatch({ type: "question_asked", question }));
+    onRoom("awaiting_answer", ({ question }) => dispatch({ type: "awaiting_answer", question }));
+    onRoom("question_answered", ({ currentTurnPlayerId, ...entry }) => {
       dispatch({ type: "question_answered", entry, currentTurnPlayerId, logId: newLogId() });
     });
 
-    socket.on("wrong_guess", ({ guesserId, guessedCharacterId, lives, currentTurnPlayerId }) => {
+    onRoom("wrong_guess", ({ guesserId, guessedCharacterId, lives, currentTurnPlayerId }) => {
       dispatch({ type: "wrong_guess", guesserId, guessedCharacterId, lives, currentTurnPlayerId, logId: newLogId() });
       if (isMe(guesserId)) {
         toast.error("Raté ! Tu perds une vie.");
@@ -193,8 +333,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    socket.on("last_chance", ({ playerId }) => {
-      dispatch({ type: "last_chance", playerId });
+    onRoom("last_chance", ({ playerId }) => {
+      dispatch({ type: "last_chance", playerId, logId: newLogId() });
       if (isMe(playerId)) {
         toast.info("L’adversaire a trouvé ton personnage ! Dernière chance : devine le sien.", { duration: 6000 });
       } else {
@@ -202,47 +342,55 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     });
 
-    socket.on("game_over", ({ winnerId, opponentCharacterId, reason, turnMs }) => {
-      dispatch({ type: "game_over", winnerId, opponentCharacterId, reason, turnMs });
+    // The end screen says it all: messages from the game would hide the
+    // result, or even contradict it.
+    onRoom("game_over", ({ winnerId, opponentCharacterId, reason, turnMs, finalEntry }) => {
+      toast.dismiss();
+      dispatch({
+        type: "game_over", winnerId, opponentCharacterId, reason, turnMs, finalEntry, logId: newLogId(),
+      });
     });
 
-    socket.on("opponent_disconnected", ({ graceSeconds }) => {
+    onRoom("opponent_disconnected", ({ graceSeconds }) => {
       dispatch({ type: "opponent_disconnected" });
-      if (stateRef.current.phase !== "ended") {
-        toast.warning(`Ton adversaire a perdu la connexion. On l’attend jusqu’à ${graceSeconds} s…`);
+      const seconds = Math.ceil(graceSeconds);
+      if (stateRef.current.phase !== "ended" && seconds > 0) {
+        toast.warning(`Ton adversaire a perdu la connexion. On l’attend jusqu’à ${seconds} s…`);
       }
     });
 
-    socket.on("opponent_reconnected", () => {
+    onRoom("opponent_reconnected", () => {
       dispatch({ type: "opponent_reconnected" });
       if (stateRef.current.phase !== "ended") {
         toast.success("Ton adversaire est de retour !");
       }
     });
 
-    socket.on("opponent_left", () => {
-      const current = stateRef.current.phase;
-      if (current === "selection" || current === "playing") {
-        toast.error("Ton adversaire a quitté la partie.");
-      } else if (current === "ended") {
-        toast.info("Ton adversaire a quitté la salle.");
+    onRoom("opponent_left", (payload?: { cancelled: boolean; opponentCharacterId: string | null }) => {
+      if (stateRef.current.phase === "ended") {
+        toast.info("Ton adversaire a quitté la salle.", { position: "bottom-center" });
+      } else {
+        toast.dismiss();
       }
-      dispatch({ type: "opponent_left" });
+      dispatch({ type: "opponent_left", ...payload });
     });
 
-    socket.on("rematch_requested", ({ byPlayerId }) => {
+    onRoom("rematch_requested", ({ byPlayerId }) => {
       dispatch({ type: "rematch_requested", byPlayerId });
       if (!isMe(byPlayerId)) {
-        toast.info("Ton adversaire veut une revanche !");
+        toast.info("Ton adversaire veut une revanche !", { position: "bottom-center" });
       }
     });
 
-    socket.on("rematch_started", ({ players, characters, mode }) => {
+    onRoom("rematch_started", ({ players, characters, mode }) => {
+      toast.dismiss();
       dispatch({ type: "rematch_started", players, characters, mode });
     });
 
-    socket.on("error", ({ message }) => {
-      toast.error(message);
+    on("error", ({ message }) => {
+      lastError = { message, at: Date.now() };
+      // Not over the result on the end screen.
+      toast.error(message, stateRef.current.phase === "ended" ? { position: "bottom-center" } : undefined);
       dispatch({ type: "server_error" });
     });
 
@@ -253,67 +401,54 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (socket.connected) socket.disconnect();
     socket.connect();
 
-    return () => {
-      socket.off("connect");
-      socket.off("disconnect");
-      socket.off("session");
-      socket.off("profile");
-      socket.off("my_stats");
-      socket.off("rating_update");
-      socket.off("state_sync");
-      socket.off("in_queue");
-      socket.off("room_created");
-      socket.off("room_joined");
-      socket.off("opponent_ready");
-      socket.off("timer");
-      socket.off("reaction");
-      socket.off("character_assigned");
-      socket.off("turn_timeout");
-      socket.off("connect_error");
-      socket.off("game_start");
-      socket.off("question_asked");
-      socket.off("awaiting_answer");
-      socket.off("question_answered");
-      socket.off("wrong_guess");
-      socket.off("last_chance");
-      socket.off("game_over");
-      socket.off("opponent_disconnected");
-      socket.off("opponent_reconnected");
-      socket.off("opponent_left");
-      socket.off("rematch_requested");
-      socket.off("rematch_started");
-      socket.off("error");
+    return () => cleanups.forEach((off) => off());
+  }, [link, leaveOnServer, runPendingStart]);
+
+  // Closed for inactivity: come back as soon as the player does.
+  useEffect(() => {
+    if (!state.pausedForIdle) return;
+    const wake = () => {
+      if (document.visibilityState === "visible" && !socket.active) socket.connect();
     };
-  }, []);
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, [state.pausedForIdle]);
 
   // The actions read the name from a ref so they never change identity.
   const joinQueue = useCallback(() => {
     const name = myNameRef.current;
     if (!name) return;
+    startWhenReady(() => socket.emit("join_lobby", { name }));
     dispatch({ type: "reset", phase: "queue" });
-    socket.emit("join_lobby", { name });
-  }, []);
+  }, [startWhenReady]);
 
   const joinRoom = useCallback((code: string) => {
     const name = myNameRef.current;
     if (!name) return;
+    clearInvite();
+    startWhenReady(() => socket.emit("join_room", { code, name }));
     dispatch({ type: "reset" });
-    socket.emit("join_room", { code, name });
-  }, []);
+  }, [startWhenReady]);
 
   const createPrivateRoom = useCallback(() => {
     const name = myNameRef.current;
     if (!name) return;
+    startWhenReady(() => socket.emit("create_room", { name }));
     dispatch({ type: "reset", phase: "lobby" });
-    socket.emit("create_room", { name });
-  }, []);
+  }, [startWhenReady]);
 
   const playVsBot = useCallback((level: BotLevel) => {
     const name = myNameRef.current;
     if (!name) return;
+    startWhenReady(() => socket.emit("play_vs_bot", { name, level }));
     dispatch({ type: "reset" });
-    socket.emit("play_vs_bot", { name, level });
-  }, []);
+  }, [startWhenReady]);
 
   const selectCharacter = useCallback((id: string) => {
     dispatch({ type: "select_character", characterId: id });
@@ -333,6 +468,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const makeGuess = useCallback((id: string) => {
+    dispatch({ type: "make_guess", characterId: id });
     socket.emit("make_guess", { characterId: id });
   }, []);
 
@@ -358,14 +494,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (muted) setReactions(prev => prev.filter(r => r.playerId === stateRef.current.myPlayerId));
   }, []);
 
+  const setSoundsMuted = useCallback((muted: boolean) => {
+    saveAlertsMuted(muted);
+    setSoundsMutedState(muted);
+  }, []);
+
   const refreshMyStats = useCallback(() => {
     socket.emit("get_my_stats");
   }, []);
 
   const leaveGame = useCallback(() => {
-    socket.emit("leave_room");
+    link.pendingStart = null;
+    if (link.synced) leaveOnServer();
+    else link.left = true;
+    toast.dismiss();
     dispatch({ type: "reset", phase: "home" });
-  }, []);
+  }, [link, leaveOnServer]);
 
   // The reducer returns the same state object when nothing changed, so the
   // context value (and every consumer) only updates on real changes.
@@ -373,6 +517,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       ...state,
       reactionsMuted,
+      soundsMuted,
+      leavePromptOpen,
       myName,
       setMyName,
       joinQueue,
@@ -391,10 +537,14 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshMyStats,
       sendReaction,
       setReactionsMuted,
+      setSoundsMuted,
+      setLeavePromptOpen,
     }),
     [
       state,
       reactionsMuted,
+      soundsMuted,
+      leavePromptOpen,
       myName,
       setMyName,
       joinQueue,
@@ -413,6 +563,8 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshMyStats,
       sendReaction,
       setReactionsMuted,
+      setSoundsMuted,
+      setLeavePromptOpen,
     ],
   );
 

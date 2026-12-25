@@ -19,11 +19,13 @@ const SPECIES: Record<string, string> = {
   human: "humain", shinigami: "shinigami", saiyan: "saiyan", demon: "démon",
   "titan shifter": "titan métamorphe", namekian: "namek", alien: "extraterrestre",
   "chimera ant": "fourmi-chimère", android: "androïde",
-  immortal: "immortel", "half-elf": "demi-elfe", devil: "diable", "soul in armor": "âme dans une armure",
+  immortal: "immortel", "half-elf": "demi-elfe", // "Devils" of Chainsaw Man, whom French readers call « démons » too.
+  devil: "démon (Chainsaw Man)", "soul in armor": "âme dans une armure",
   ghoul: "goule", elf: "elfe",
+  beastkin: "hybride animal", merfolk: "peuple marin",
 };
 
-const GENDER: Record<string, string> = { male: "homme", female: "femme" };
+const GENDER: Record<string, string> = { male: "masculin", female: "féminin" };
 
 const ALIGNMENT: Record<string, string> = {
   hero: "héros", villain: "méchant", antihero: "anti-héros", neutral: "neutre",
@@ -40,6 +42,9 @@ export const FR_LABELS = {
   alignment: ALIGNMENT,
   role: ROLE,
 };
+
+// Capital on the first letter only ("Âme dans une armure").
+export const capitalize = (text: string): string => text.charAt(0).toLocaleUpperCase("fr") + text.slice(1);
 
 // French plurals: 0 and 1 take the singular ("0 partie", "1 partie", "2 parties").
 const pluralRules = new Intl.PluralRules("fr");

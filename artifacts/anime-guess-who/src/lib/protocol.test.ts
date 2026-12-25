@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VERIFIABLE_ATTRIBUTES } from '@workspace/game-protocol';
-import { ATTRIBUTES } from './questions';
+import { FR_LABELS } from './fr';
+import { ATTRIBUTES, SPECIES_PHRASES } from './questions';
 
 // The question dialog must offer exactly the traits the server can check.
 describe('verified question attributes match the protocol', () => {
@@ -12,5 +13,9 @@ describe('verified question attributes match the protocol', () => {
     const keys = ATTRIBUTES.map((a) => a.key);
     expect(new Set(keys).size).toBe(keys.length);
     for (const { label } of ATTRIBUTES) expect(label.trim()).not.toBe('');
+  });
+
+  it('has a sentence for every species that has a label', () => {
+    expect(Object.keys(SPECIES_PHRASES).sort()).toEqual(Object.keys(FR_LABELS.species).sort());
   });
 });

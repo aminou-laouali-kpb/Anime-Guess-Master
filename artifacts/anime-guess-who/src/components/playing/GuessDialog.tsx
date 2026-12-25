@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Crosshair } from "lucide-react";
 import type { Character } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,8 @@ export const GuessDialog: React.FC<{
   const [guessSearch, setGuessSearch] = useState("");
   const [guessCandidate, setGuessCandidate] = useState<string | null>(null);
 
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
   // However the dialog closes (cancel, confirm, end of my turn), the pick is dropped.
   useEffect(() => {
     if (!open) setGuessCandidate(null);
@@ -39,26 +41,30 @@ export const GuessDialog: React.FC<{
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-w-3xl h-[85dvh] flex flex-col p-0 overflow-hidden gap-0"
-        // Don't focus the search box: on phones it opens the keyboard over the grid.
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // On the title, not in the search box: on phones that would open the
+        // keyboard over the grid.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          titleRef.current?.focus();
+        }}
       >
-        <div className="p-4 border-b bg-card">
-          <DialogTitle className="font-display text-2xl text-red-600 flex items-center">
+        <div className="p-4 pr-12 short:py-2 border-b bg-card short:flex short:items-center short:gap-4">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="font-display text-2xl text-red-600 flex items-center whitespace-nowrap focus:outline-none">
             <Crosshair className="w-6 h-6 mr-2" /> Qui est-ce ?
           </DialogTitle>
-          <DialogDescription className="text-sm text-muted-foreground mt-1 font-bold">
+          <DialogDescription className="text-sm text-muted-foreground mt-1 font-bold short:hidden">
             Choisis un personnage puis confirme. Une mauvaise réponse te coûte 1 vie !
           </DialogDescription>
           <Input
             placeholder="Rechercher un personnage…"
             value={guessSearch}
             onChange={e => setGuessSearch(e.target.value)}
-            className="mt-3"
+            className="mt-3 short:mt-0"
             aria-label="Rechercher un personnage"
           />
         </div>
-        <ScrollArea className="flex-1 p-4 bg-muted/30">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
+        <ScrollArea className="flex-1 min-h-0 p-4 bg-muted/30">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 short:grid-cols-6 gap-2">
             {guessResults.map(char => (
               <CharacterCard
                 key={char.id}

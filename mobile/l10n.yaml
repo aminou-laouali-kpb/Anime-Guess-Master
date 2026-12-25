@@ -1,0 +1,8 @@
+# Traductions : le français est la langue de référence (modèle).
+# Une langue = lib/l10n/app_<code>.arb avec les mêmes clés, sa table dans
+# lib/l10n/trait_labels.dart, et CFBundleLocalizations dans ios/Runner/Info.plist.
+arb-dir: lib/l10n
+template-arb-file: app_fr.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: false

@@ -4,6 +4,7 @@ import { useGetLeaderboard, getGetLeaderboardQueryKey } from "@workspace/api-cli
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Trophy, Flame, Loader2 } from "lucide-react";
 import { useGame } from "@/context/GameContext";
+import { Rank } from "@/components/Rank";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/fr";
 
@@ -14,9 +15,9 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 const queryClient = new QueryClient();
 
 const Stat: React.FC<{ label: string; value: React.ReactNode }> = ({ label, value }) => (
-  <div className="flex flex-col items-center bg-muted/40 rounded-lg py-2">
+  <div className="flex flex-col items-center bg-muted/40 rounded-lg px-1 py-2 min-w-0">
     <span className="font-display font-black text-xl tabular-nums">{value}</span>
-    <span className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground">{label}</span>
+    <span className="text-[11px] uppercase font-bold tracking-wide text-center text-muted-foreground">{label}</span>
   </div>
 );
 
@@ -43,13 +44,13 @@ const LeaderboardDialogContent: React.FC<LeaderboardDialogProps> = ({ open, onOp
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl flex items-center gap-2">
             <Trophy className="w-6 h-6 text-amber-500" /> Classement
           </DialogTitle>
           <DialogDescription>
-            Score Elo des parties rapides. Les parties privées comptent dans tes statistiques, pas dans le classement.
+            Score des parties rapides, gagné ou perdu à chaque partie classée. Les parties privées comptent dans tes statistiques, pas dans le classement.
           </DialogDescription>
         </DialogHeader>
 
@@ -64,7 +65,7 @@ const LeaderboardDialogContent: React.FC<LeaderboardDialogProps> = ({ open, onOp
             <>
               <div className="grid grid-cols-3 gap-2">
                 <Stat label="Score" value={stats.rating} />
-                <Stat label="Rang" value={stats.rank ? `#${stats.rank}` : "—"} />
+                <Stat label="Rang" value={stats.rank ? <Rank rank={stats.rank} /> : "—"} />
                 <Stat label="Taux de victoire" value={`${winRate} %`} />
                 <Stat label="Parties" value={stats.gamesPlayed} />
                 <Stat label="Gagnées" value={stats.wins} />
@@ -107,8 +108,8 @@ const LeaderboardDialogContent: React.FC<LeaderboardDialogProps> = ({ open, onOp
                     <span className="w-8 text-center font-display font-black tabular-nums">
                       {MEDALS[entry.rank - 1] ?? entry.rank}
                     </span>
-                    <span className="flex-1 truncate">{entry.name}{isMe && " (toi)"}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{entry.rankedGames} {plural(entry.rankedGames, "partie", "parties")}</span>
+                    <span className="flex-1 min-w-0 truncate">{entry.name}{isMe && " (toi)"}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{entry.rankedGames} {plural(entry.rankedGames, "partie", "parties")}</span>
                     <span className="w-12 text-right font-display font-black tabular-nums">{entry.rating}</span>
                   </li>
                 );

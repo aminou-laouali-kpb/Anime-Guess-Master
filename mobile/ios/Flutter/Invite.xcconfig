@@ -1,0 +1,5 @@
+// Liens d'invitation https sur iOS (Universal Links).
+// Une fois la capacité « Associated Domains » activée pour l'App ID, mettre le
+// même domaine que --dart-define=WEB_URL et retirer les « // » des deux lignes.
+// INVITE_HOST = exemple.fr
+// CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements

@@ -8,6 +8,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Joueurs
 
+- **On voit enfin ce qui se passe** : réponse à ses questions libres et coups de l’adversaire affichés, compteur conservé, bouton « Les écarter » aussi dans l’historique, fiche d’un personnage par appui long.
+- **Invitations fiables** : une salle privée attend 10 min un hôte parti envoyer le lien (45 s avant).
+- **Départs plus justes** : quitter pendant le choix annule la partie ; quitter un adversaire déconnecté ne donne plus la victoire à celui qui a disparu ; le personnage secret est révélé après un abandon.
+- **Bouton Retour** du téléphone : demande confirmation au lieu de quitter la partie. « Quitter » avec une connexion coupée ne ramène plus dans l’ancienne partie.
+- Écran en mode paysage, petits téléphones, clavier et lecteurs d’écran revus ; sons et vibrations (désactivables) quand c’est à toi de jouer.
+- Contre l’ordinateur, à vies égales : égalité, plus de départage au temps.
+- Portraits des 165 personnages d’anime affichés dès l’ouverture (avant : une trentaine seulement, AniList limitant les demandes) ; trois fiches corrigées.
+- Page « Confidentialité » ; polices hébergées sur le site (plus d’appel à Google).
 - **Moins d’égalités** : quand les deux joueurs trouvent le personnage (dernière chance), celui qui a perdu le moins de vies gagne ; à vies égales, le plus rapide sur ses propres tours (au moins 1 s d’écart) ; sinon c’est un match nul. L’écran de fin explique pourquoi et affiche les temps.
 - **66 nouveaux personnages** issus des mangas les plus acclamés et les plus vendus (165 au total).
 - **Classement plus juste** : un abandon ne compte pour le classement que si les deux joueurs ont vraiment joué (au moins 2 coups chacun) ; deux comptes sur le même réseau (y compris IPv6) ne se font plus gagner de points.
@@ -23,18 +31,22 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ### Développement
 
+- **App mobile Flutter** (`mobile/`) : protocole actuel, Éclats, coffre du jour, indice et vie supplémentaire, écran d’âge, jetons dans le trousseau, liens d’invitation, anglais, icônes, signature Android, APK de test par la CI.
+- **72 personnages originaux** pour toute partie où joue l’app mobile (`CHARACTER_CAST`).
+- Serveur : plafond de sessions par réseau, sabotage de la file freiné, anti-triche du classement par paire de réseaux, résultats retentés si la base est en panne.
+- Dépendances : plus aucune faille connue (`pnpm audit`) ; vite 7.3.8, vitest 4, zod 4.
+- CI : le serveur construit est réellement démarré.
 - ESLint (configuration plate, `typescript-eslint` + règles des hooks React) : `pnpm lint`, exécuté par la CI.
 - Configuration Prettier (`.prettierrc`) et script `pnpm format:check` ; le code n’est pas encore reformaté, la vérification n’est donc pas dans la CI.
 - CI : tâche `lint`, construction en parallèle des tests, audit des dépendances bloquant uniquement sur les failles critiques, version de Node lue dans `.nvmrc`, actions épinglées par empreinte de commit.
 - `engines.node >= 22` à la racine, `.editorconfig`.
 - Nettoyage : suppression du script `hello` et d’entrées obsolètes de `pnpm-workspace.yaml` (`lib/integrations/*`, `stripe-replit-sync`, réglages liés à Expo).
 - `README.md` et ce journal.
-- Moteur de jeu découpé en modules (`artifacts/api-server/src/lib/engine/`) avec un contexte explicite{S}; types de personnages unifiés avec `BoardCharacter`.
-- Client{S}: état de partie dans un réducteur pur et testé (`gameReducer.ts`), écran de jeu découpé en composants (`components/playing/`), `useReactions()` séparé.
-- Sécurité{S}: clé réseau `networkKey()` (IPv6 par /64) pour les limites par IP, sockets inactives fermées après 10{S}min, codes de salle via `crypto.randomInt`, arrêt propre sur SIGTERM.
-- Index Postgres `games_pair_ranked_idx`{S}; cache d’URL de portraits `character-images.json` et script `fetch-character-images`{S}; service worker minimal pour les fichiers versionnés{S}; WebSocket tenté avant le polling.
-- TypeScript plus strict (`strictFunctionTypes`, `noUnusedLocals`){S}; ESLint sans avertissement.
-- Tests{S}: 107 côté serveur (dont 15 avec Postgres), 87 côté client.
+- Moteur de jeu découpé en modules (`artifacts/api-server/src/lib/engine/`) avec un contexte explicite ; types de personnages unifiés avec `BoardCharacter`.
+- Client : état de partie dans un réducteur pur et testé (`gameReducer.ts`), écran de jeu découpé en composants (`components/playing/`), `useReactions()` séparé.
+- Sécurité : clé réseau `networkKey()` (IPv6 par /64) pour les limites par IP, sockets inactives fermées après 10 min, codes de salle via `crypto.randomInt`, arrêt propre sur SIGTERM.
+- Index Postgres `games_pair_ranked_idx` ; cache d’URL de portraits `character-images.json` et script `fetch-character-images` ; service worker minimal pour les fichiers versionnés ; WebSocket tenté avant le polling.
+- TypeScript plus strict (`strictFunctionTypes`, `noUnusedLocals`) ; ESLint sans avertissement.
 
 ## 2026-10-18
 

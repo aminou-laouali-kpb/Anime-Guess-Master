@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 et avant. Seules les préférences ordinaires sont sauvegardées :
+     les jetons chiffrés seraient illisibles sur un autre appareil (leur clé ne
+     quitte pas le Keystore). -->
+<full-backup-content>
+    <include domain="sharedpref" path="FlutterSharedPreferences.xml"/>
+</full-backup-content>

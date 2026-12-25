@@ -30,13 +30,13 @@ export const CrossOutHint: React.FC<{ onDismiss: () => void }> = ({ onDismiss })
       <Lightbulb className="w-5 h-5 shrink-0 text-primary mt-0.5" aria-hidden />
       <p className="flex-1">
         <strong>Astuce&nbsp;:</strong> touche une carte pour la barrer quand une réponse l’écarte, et touche-la
-        encore pour la remettre.
+        encore pour la remettre. Appui long : sa fiche.
       </p>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Fermer l’astuce"
-        className="shrink-0 -m-1 p-1 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="shrink-0 -m-2 w-11 h-11 flex items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
         <X className="w-4 h-4" aria-hidden />
       </button>

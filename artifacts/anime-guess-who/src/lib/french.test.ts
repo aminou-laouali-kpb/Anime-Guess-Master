@@ -13,8 +13,8 @@ import {
 } from './questions';
 
 // The server's character data is the source of truth for every trait value.
-const characters = JSON.parse(
-  readFileSync(new URL('../../../api-server/src/data/characters.json', import.meta.url), 'utf8'),
+const characters = ['characters', 'originals'].flatMap((file) =>
+  JSON.parse(readFileSync(new URL(`../../../api-server/src/data/${file}.json`, import.meta.url), 'utf8')),
 ) as Record<VerifiableAttribute, string>[] & { id: string }[];
 
 const values = (key: VerifiableAttribute) => [...new Set(characters.map((c) => c[key]))];

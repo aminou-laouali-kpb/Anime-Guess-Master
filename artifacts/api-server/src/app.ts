@@ -1,7 +1,9 @@
+import { fileURLToPath } from "url";
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import webhooksRouter from "./routes/webhooks";
 import { logger } from "./lib/logger";
 import { httpRateLimit } from "./lib/rate-limit";
 
@@ -43,7 +45,20 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(cors({ origin: allowedOrigins.length > 0 ? allowedOrigins : false }));
-app.use(httpRateLimit(120));
+// Portraits of the original cast. Before the rate limiter: one board is 24
+// pictures. The folder is one level above both src/ and dist/.
+app.use(
+  "/api/portraits",
+  express.static(fileURLToPath(new URL("../public/portraits", import.meta.url)), {
+    maxAge: "1d",
+    index: false,
+    redirect: false,
+  }),
+  (_req, res) => void res.status(404).end(),
+);
+app.use(httpRateLimit());
+// Before the JSON parser below: webhooks parse their own (larger) bodies.
+app.use("/api", webhooksRouter);
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 

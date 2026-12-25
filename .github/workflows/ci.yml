@@ -79,6 +79,19 @@ jobs:
           PORT: "8080"
           BASE_PATH: /
           NODE_ENV: production
+      # The tests run from source: this is the only check of the bundle that
+      # production starts (same command as artifact.toml).
+      - name: Start the production server
+        run: |
+          test -f artifacts/anime-guess-who/dist/public/index.html
+          node --enable-source-maps artifacts/api-server/dist/index.mjs &
+          pid=$!
+          curl -sf --retry 20 --retry-delay 1 --retry-connrefused --max-time 5 http://127.0.0.1:8080/api/healthz
+          kill -TERM "$pid"
+          wait "$pid"
+        env:
+          PORT: "8080"
+          NODE_ENV: production
 
   # Known vulnerabilities in production dependencies. Only critical advisories
   # fail the job; lower severities are listed in the log for follow-up.

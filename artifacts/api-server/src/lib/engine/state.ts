@@ -4,11 +4,13 @@ import type {
   ClientToServerEvents,
   GameOverReason,
   LogEntry,
+  RatingUpdate,
   RoomMode,
   RoomPhase,
   ServerToClientEvents,
 } from "@workspace/game-protocol";
 import type { BotLevel } from "../bot";
+import type { ClientInfo } from "../client-info";
 import { SHUTDOWN_MESSAGE } from "./config";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -26,6 +28,8 @@ export interface Player {
   token: string; // secret session token, never sent to anyone but its owner
   profileToken: string; // secret, long-lived: links results to stats
   ip: string;
+  client: ClientInfo["kind"];
+  deviceKey: string | null; // hashed install id (mobile app), memory only
   isBot: boolean;
   name: string;
   selectedCharacterId: string | null;
@@ -38,6 +42,9 @@ export interface Player {
   awaySince: number | null;
   // Time spent on this player's own turns this game (thinking before a move,
   // answering a free question), used to break a tie after the last chance.
+  // It keeps counting while this player is disconnected: the board can still be
+  // studied, so dropping out must not give free thinking time. While only the
+  // opponent is away it stops: the player here is told to wait.
   turnMs: number;
 }
 
@@ -72,8 +79,30 @@ export interface Room {
   // instead of granting a fresh full clock (which allowed stalling forever).
   pausedTimerKey: string | null;
   pausedTimerMs: number;
-  // When the running clock started counting for timerPlayerId (null: none).
-  timerStartedAt: number | null;
+  // Whose turn time (turnMs) is running, and since when. Unlike the turn
+  // clock, it doesn't stop when that player disconnects.
+  thinkingPlayerId: string | null;
+  thinkingSince: number | null;
+  // Kept for the end screen, so a reload shows the same result.
+  turnMs: Record<string, number> | null; // only when a tie was broken
+  ratingUpdates: Record<string, RatingUpdate>; // by player id
+  startedAt: number; // when the first turn began
+  // A player left while the other was disconnected: who forfeited is only
+  // known once the other one comes back or not (see settleForfeit).
+  pendingForfeit: { leaver: Player; onPurpose: boolean } | null;
+  // The opponent who left, so the remaining player can still report or block them.
+  departed: Player | null;
+  // Free questions sent in this room, kept across rematches, timeouts and
+  // departures: the evidence joined to a report (see safety.ts).
+  freeQuestions: { askerId: string; question: string }[];
+  // Rewarded videos against the computer (see bot-rewards.ts).
+  extraLifeWanted: boolean; // the client can show the offer
+  extraLifePending: boolean; // last life lost, waiting for the player's choice
+  extraLivesUsed: number;
+  hintsUsed: number;
+  rewardInFlight: boolean;
+  adPause: NodeJS.Timeout | null; // clocks stopped while a video plays
+  adPauses: number;
 }
 
 // A session outlives a single socket so a player can reload the page or lose
@@ -83,10 +112,20 @@ export interface Session {
   playerId: string;
   profileToken: string;
   ip: string;
+  client: ClientInfo;
+  netKey: string; // "web:<network>" or "mobile:<network>", see connectionGate
+  // Public key other players use to block this profile (see moderation.ts).
+  blockKey: string;
+  // Profiles this player blocked: never matched together again.
+  blocked: Set<string>;
+  // Refuses free (unverified) questions from opponents (default for minors in the app).
+  verifiedOnly: boolean;
+  reportsSent: number;
   name: string;
   socketId: string | null;
   roomCode: string | null;
   disconnectTimer: NodeJS.Timeout | null;
+  queueTimer: NodeJS.Timeout | null; // end of a delay before being matched
   lastReactionAt: number;
 }
 
@@ -116,12 +155,28 @@ export interface Engine {
   queue: string[];
   lifecycle: { acceptingGames: boolean };
   // Caps how many sockets one network (IPv4 address or IPv6 /64, see
-  // networkKey) can hold. One count per Socket.IO server.
-  connectionsPerIp: Map<string, number>;
+  // networkKey) can hold: "web:<network>" and "mobile:<network>" are counted
+  // apart. One count per Socket.IO server.
+  connectionsPerNetwork: Map<string, number>;
+  connectionsPerProfile: Map<string, number>; // mobile app only
+  // Quick games left right after the match, by network (see matchmaking.ts).
+  earlyExits: Map<string, number[]>;
+  // Ranked games of the last 24 h by pair of networks (see ranking.ts).
+  rankedPairs: Map<string, number[]>;
 }
 
 export function createEngine(io: GameServer): Engine {
-  return { io, rooms, sessions, queue: matchmakingQueue, lifecycle, connectionsPerIp: new Map() };
+  return {
+    io,
+    rooms,
+    sessions,
+    queue: matchmakingQueue,
+    lifecycle,
+    connectionsPerNetwork: new Map(),
+    connectionsPerProfile: new Map(),
+    earlyExits: new Map(),
+    rankedPairs: new Map(),
+  };
 }
 
 // First step of a graceful shutdown: refuse new games and warn everyone
@@ -145,6 +200,11 @@ export function emitToPlayer<E extends keyof ServerToClientEvents>(
   ...args: Parameters<ServerToClientEvents[E]>
 ): void {
   socketOf(ctx, ctx.sessions.get(player.token))?.emit(event, ...args);
+}
+
+// For the end of a game: a player who already left doesn't want its result.
+export function isInRoom(ctx: Engine, room: Room, player: Player): boolean {
+  return ctx.sessions.get(player.token)?.roomCode === room.code;
 }
 
 export function roomOf(ctx: Engine, session: Session): Room | undefined {

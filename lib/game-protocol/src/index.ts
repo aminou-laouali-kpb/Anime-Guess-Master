@@ -1,5 +1,7 @@
-// The real-time contract between the web app and the API server. Both sides
-// import from here, so an event or payload can only change in one place.
+// The real-time contract between the clients (web app, mobile app) and the API
+// server. The web app and the server import from here, so an event or payload
+// can only change in one place. The mobile app (mobile/, in Dart) mirrors it by
+// hand: change mobile/lib/domain/models/protocol_models.dart too.
 
 // Traits the server can check itself, so the answer can't be a lie.
 export const VERIFIABLE_ATTRIBUTES = [
@@ -21,6 +23,27 @@ export type Reaction = (typeof REACTIONS)[number];
 export const BOT_LEVELS = ["easy", "normal", "hard"] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
 
+// Who is connected: a browser, or the native mobile app. Decided by the server
+// (see client-info.ts), not taken from the client's word alone.
+export type ClientKind = "web" | "mobile";
+
+// Why a player reports their opponent.
+export const REPORT_REASONS = ["insult", "sexual", "hate", "spam", "cheating", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+// The Socket.IO handshake (`auth`). Everything is optional and validated by the
+// server. The web app only sends the first two.
+export interface HandshakeAuth {
+  token?: string; // secret session token: takes the player's seat back
+  profile?: string; // secret profile token: statistics, wallet
+  client?: "mobile";
+  appVersion?: string; // x.y.z, refused below MIN_MOBILE_VERSION
+  platform?: "ios" | "android";
+  device?: string; // random install id, hashed by the server
+  blocked?: string[]; // blockKeys of the players this one blocked
+  verifiedOnly?: boolean; // refuse free questions from opponents
+}
+
 export type RoomMode = "quick" | "private" | "bot";
 export type RoomPhase = "waiting" | "selection" | "playing" | "ended";
 // When the player who moved first finds the character and the second player
@@ -34,7 +57,9 @@ export type GameOverReason =
   | "opponent_left"
   | "draw"
   | "tiebreak_lives"
-  | "tiebreak_time";
+  | "tiebreak_time"
+  // The opponent left before the game began: nobody won, nothing is recorded.
+  | "cancelled";
 
 export interface PlayerState {
   id: string;
@@ -72,13 +97,20 @@ export interface QnaPayload {
 
 export type LogEntry =
   | QnaPayload
-  | { type: "guess"; guesserId: string; guessedCharacterId: string }
+  | { type: "guess"; guesserId: string; guessedCharacterId: string; correct?: boolean }
   | { type: "timeout"; playerId: string };
 
 // actingPlayerId: who must act before the deadline (null = both players).
 export interface TimerPayload {
   actingPlayerId: string | null;
   msLeft: number | null;
+}
+
+export interface BotRewardPayload {
+  kind: "hint" | "extra_life";
+  status: "granted" | "pending" | "refused";
+  eliminatedIds?: string[]; // hint: characters that aren't the computer's
+  lives?: number; // extra_life
 }
 
 export interface RoomSnapshot {
@@ -102,7 +134,13 @@ export interface RoomSnapshot {
   // Set after the first player found the character: this player gets one
   // final guess to even things out (and ask nothing more).
   lastChanceFor: string | null;
+  // Against the computer: waiting for the player to continue or give up.
+  extraLifePending: boolean;
   timer: TimerPayload;
+  // On the end screen, so a reload shows the same result.
+  turnMs?: Record<string, number>;
+  ratingUpdate?: RatingUpdate | null;
+  opponentName?: string | null; // still known once the opponent left the room
 }
 
 export interface PlayerStats {
@@ -141,9 +179,11 @@ export interface RoomStartPayload {
 export interface ClientToServerEvents {
   join_lobby: (payload: { name: string }) => void;
   create_room: (payload: { name: string }) => void;
-  play_vs_bot: (payload: { name: string; level: BotLevel }) => void;
+  // extraLife: this client can handle extra_life_offer (rewarded videos).
+  play_vs_bot: (payload: { name: string; level: BotLevel; extraLife?: boolean }) => void;
   join_room: (payload: { code: string; name: string }) => void;
-  leave_room: () => void;
+  // The ack tells the client that anything received before it is stale.
+  leave_room: (ack?: () => void) => void;
   select_character: (payload: { characterId: string }) => void;
   ask_question: (
     payload: { question: string } | { attribute: VerifiableAttribute; value: string },
@@ -155,10 +195,22 @@ export interface ClientToServerEvents {
   get_my_stats: () => void;
   react: (payload: { emoji: Reaction }) => void;
   accept_rematch: () => void;
+  // Moderation of what players write (names, free questions). Works on the
+  // current opponent, even after they left the room.
+  report_player: (payload: { reason: ReportReason }) => void;
+  block_player: () => void;
+  set_verified_only: (payload: { enabled: boolean }) => void;
+  // Games against the computer only. The nonce comes from POST /me/ad-offers.
+  use_bot_hint: (payload: { nonce: string }) => void;
+  use_bot_extra_life: (payload: { nonce: string }) => void;
+  decline_extra_life: () => void;
+  // Stops the clocks while a rewarded video plays (60 s at most, twice a game).
+  bot_ad_pause: () => void;
+  bot_ad_resume: () => void;
 }
 
 export interface ServerToClientEvents {
-  session: (payload: { token: string; playerId: string }) => void;
+  session: (payload: { token: string; playerId: string; client: ClientKind }) => void;
   profile: (payload: { token: string }) => void;
   my_stats: (payload: MyStatsPayload) => void;
   rating_update: (payload: RatingUpdate) => void;
@@ -184,10 +236,14 @@ export interface ServerToClientEvents {
     // both players found the character, so the end screen can explain the tiebreak.
     turnMs?: Record<string, number>;
     opponentCharacterId: string | null;
+    // The guess or timeout that ended the game, for the recap.
+    finalEntry?: LogEntry;
   }) => void;
   // The first player guessed right; this player gets one final guess.
   last_chance: (payload: { playerId: string }) => void;
-  opponent_left: () => void;
+  // cancelled: they left before the game began. The character is theirs, when
+  // the game had begun.
+  opponent_left: (payload: { cancelled: boolean; opponentCharacterId: string | null }) => void;
   timer: (payload: TimerPayload) => void;
   reaction: (payload: { playerId: string; emoji: Reaction }) => void;
   character_assigned: (payload: { characterId: string }) => void;
@@ -201,5 +257,19 @@ export interface ServerToClientEvents {
   opponent_reconnected: () => void;
   rematch_requested: (payload: { byPlayerId: string }) => void;
   rematch_started: (payload: RoomStartPayload) => void;
+  // ok: false when this player already sent too many reports.
+  player_reported: (payload: { ok: boolean }) => void;
+  // The client keeps the key and sends it back in the handshake (`blocked`).
+  player_blocked: (payload: { blockKey: string; name: string }) => void;
+  // Éclats credited for the finished game; gameRef lets the app double them.
+  shards_earned: (payload: { gameRef: string; amount: number; shardsBalance: number }) => void;
+  // Last life lost against the computer: the game waits this long for the
+  // player to continue (use_bot_extra_life) or give up (decline_extra_life).
+  extra_life_offer: (payload: { seconds: number }) => void;
+  // "pending": AdMob hasn't confirmed the video yet, ask again in 2-3 s.
+  bot_reward: (payload: BotRewardPayload) => void;
   error: (payload: { message: string }) => void;
+  // Sent just before the server closes the connection on purpose. Only "idle"
+  // may be reconnected automatically: two tabs would steal the seat in turn.
+  session_closed: (payload: { reason: "replaced" | "idle" | "flood"; message: string }) => void;
 }

@@ -1,11 +1,15 @@
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
 import { logger } from "./logger";
+import { databaseEnabled, hashToken, isForgotten, loadDb } from "./database";
+import { TIME_SCALE } from "./engine/config";
+import { rankingLimits } from "./limits";
+import { type GameShards, creditPvpGame } from "./monetisation/ledger";
 
 // Player statistics and the leaderboard, stored in Postgres. Everything here
 // is optional: without DATABASE_URL the game runs exactly as before and the
 // stats features report themselves as disabled.
 
-export const statsEnabled = Boolean(process.env["DATABASE_URL"]);
+export const statsEnabled = databaseEnabled;
 
 const START_RATING = 1000;
 export const MIN_RATING = 100;
@@ -56,25 +60,6 @@ export interface LeaderboardEntry {
   rankedGames: number;
 }
 
-// The db package throws at import time without DATABASE_URL, so load it only
-// when stats are enabled.
-type DbModule = typeof import("@workspace/db");
-let dbModule: Promise<DbModule> | null = null;
-
-function loadDb(): Promise<DbModule> {
-  dbModule ??= import("@workspace/db")
-    .then(async (m) => {
-      await m.ensureSchema(m.pool);
-      return m;
-    })
-    .catch((err) => {
-      // Database down: retry on the next request instead of caching the failure.
-      dbModule = null;
-      throw err;
-    });
-  return dbModule;
-}
-
 export async function initStats(): Promise<void> {
   if (!statsEnabled) {
     logger.info("DATABASE_URL not set: player stats and leaderboard are disabled");
@@ -82,10 +67,6 @@ export async function initStats(): Promise<void> {
   }
   await loadDb();
   logger.info("Player stats enabled");
-}
-
-function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 export function newProfileToken(): string {
@@ -153,30 +134,83 @@ export function ratingChanges(
   return changes;
 }
 
-// For a draw, `winner` and `loser` are simply the two players (either order).
-export async function recordGame(params: {
+export interface GameResult {
   winner: Participant;
   loser: Participant;
   ranked: boolean;
+  // Both players came from the same public IP, both on the mobile app
+  // (carrier CGNAT). Ranked only for established profiles, a few times a day.
+  sharedNetwork?: boolean;
   mode: "quick" | "private";
   reason: string;
   draw?: boolean;
-}): Promise<{ winner: RatingUpdate; loser: RatingUpdate } | null> {
+  // Who earns Éclats for this game (nobody by default).
+  earnsShards?: { winner: boolean; loser: boolean };
+  // Same id on every attempt to save one game: it is only counted once.
+  resultId?: string;
+}
+
+export interface RecordedGame {
+  winner: RatingUpdate;
+  loser: RatingUpdate;
+  shards: { winner: GameShards | null; loser: GameShards | null };
+}
+
+// Waits before trying again to save a result (database restart, network cut).
+// Test hook: shorter with GAME_TIME_SCALE.
+const RETRY_DELAYS_MS = [5_000, 30_000, 120_000].map((ms) => ms * TIME_SCALE);
+const MAX_PENDING_RETRIES = 200;
+let pendingRetries = 0;
+
+/** recordGame, tried again in the background when the database is unreachable. */
+export async function recordGameWithRetries(params: GameResult, onDelayed: () => void): Promise<RecordedGame | null> {
+  const game = { ...params, resultId: randomBytes(12).toString("base64url") };
+  try {
+    return await recordGame(game);
+  } catch (err) {
+    if (pendingRetries >= MAX_PENDING_RETRIES) throw err;
+    logger.warn({ err }, "Could not save a game result, trying again later");
+  }
+  onDelayed();
+  pendingRetries += 1;
+  try {
+    for (const [i, delay] of RETRY_DELAYS_MS.entries()) {
+      await new Promise<void>((resolve) => void setTimeout(resolve, delay).unref());
+      try {
+        return await recordGame(game);
+      } catch (err) {
+        if (i === RETRY_DELAYS_MS.length - 1) throw err;
+      }
+    }
+    return null;
+  } finally {
+    pendingRetries -= 1;
+  }
+}
+
+// For a draw, `winner` and `loser` are simply the two players (either order).
+// Null: statistics are disabled, or this result was already saved.
+export async function recordGame(params: GameResult): Promise<RecordedGame | null> {
   if (!statsEnabled) return null;
-  const { db, playersTable, gamesTable } = await loadDb();
+  const m = await loadDb();
+  const { db, playersTable, gamesTable } = m;
   const { sql, eq, and, or, gt, count } = await import("drizzle-orm");
+  const sharedNetwork = params.sharedNetwork ?? false;
 
   return db.transaction(async (tx) => {
     // Creates the profile on its first finished game; the upsert also locks
     // the row so concurrent results for the same player apply one by one.
     const upsert = async (p: Participant) => {
+      const deleted = isForgotten(p.profileToken);
       const [row] = await tx
         .insert(playersTable)
         .values({
           id: randomBytes(9).toString("base64url"),
-          tokenHash: hashToken(p.profileToken),
-          name: p.name,
           rating: START_RATING,
+          // Account deleted during the game: the result keeps an anonymous player.
+          ...(deleted
+            ? { tokenHash: `deleted:${randomBytes(16).toString("hex")}`, name: "Joueur supprimé", deletedAt: new Date() }
+            : { tokenHash: hashToken(p.profileToken), name: p.name }),
         })
         .onConflictDoUpdate({
           target: playersTable.tokenHash,
@@ -193,6 +227,16 @@ export async function recordGame(params: {
     const second = await upsert(winnerFirst ? params.loser : params.winner);
     const winner = winnerFirst ? first : second;
     const loser = winnerFirst ? second : first;
+
+    // An earlier attempt was saved but its answer got lost. The rows locked
+    // above keep two attempts from passing this check together.
+    if (params.resultId) {
+      const [saved] = await tx
+        .select({ id: gamesTable.id })
+        .from(gamesTable)
+        .where(eq(gamesTable.resultId, params.resultId));
+      if (saved) return null;
+    }
 
     // Same profile on both sides (two tabs): never ranked.
     let ranked = params.ranked && winner.id !== loser.id;
@@ -211,6 +255,34 @@ export async function recordGame(params: {
           ),
         );
       if (Number(value) >= MAX_RANKED_PER_PAIR_PER_DAY) ranked = false;
+    }
+    // Same public IP: the "two different addresses" rule can't tell two
+    // strangers behind a carrier's CGNAT from one person with two phones.
+    // Fresh profiles (the cheap way to farm) never rank on a shared network,
+    // and established ones only a few times a day.
+    if (ranked && sharedNetwork) {
+      const limits = rankingLimits();
+      if (
+        winner.rankedGames < limits.sharedNetworkMinRankedGames ||
+        loser.rankedGames < limits.sharedNetworkMinRankedGames
+      ) {
+        ranked = false;
+      } else {
+        for (const id of [winner.id, loser.id]) {
+          const [{ value }] = await tx
+            .select({ value: count() })
+            .from(gamesTable)
+            .where(
+              and(
+                eq(gamesTable.ranked, true),
+                eq(gamesTable.sharedNetwork, true),
+                gt(gamesTable.createdAt, sql`now() - interval '24 hours'`),
+                or(eq(gamesTable.winnerId, id), eq(gamesTable.loserId, id)),
+              ),
+            );
+          if (Number(value) >= limits.sharedNetworkRankedPerDay) ranked = false;
+        }
+      }
     }
     const draw = params.draw === true;
     const changes = ranked ? ratingChanges(winner, loser, draw) : { winner: 0, loser: 0 };
@@ -249,7 +321,7 @@ export async function recordGame(params: {
         .where(eq(playersTable.id, loser.id));
     }
 
-    await tx.insert(gamesTable).values({
+    const [game] = await tx.insert(gamesTable).values({
       mode: params.mode,
       ranked,
       reason: params.reason,
@@ -257,12 +329,23 @@ export async function recordGame(params: {
       loserId: loser.id,
       // The (first) player's change; the other's may differ (own K, floor).
       ratingChange: changes.winner,
-    });
+      sharedNetwork,
+      resultId: params.resultId ?? null,
+    }).returning({ id: gamesTable.id });
+
+    const earns = winner.id !== loser.id ? params.earnsShards : undefined;
+    const gameRef = `game-${game!.id}`;
+    // A draw: both found the character, both get the winner's share.
+    const shards = {
+      winner: earns?.winner && !winner.deletedAt ? await creditPvpGame(tx, m, winner, gameRef, true) : null,
+      loser: earns?.loser && !loser.deletedAt ? await creditPvpGame(tx, m, loser, gameRef, draw) : null,
+    };
 
     leaderboardCache = null;
     return {
       winner: { ranked, rating: winnerRating, delta: changes.winner },
       loser: { ranked, rating: loserRating, delta: changes.loser },
+      shards,
     };
   });
 }
@@ -270,7 +353,7 @@ export async function recordGame(params: {
 export async function getPlayerStats(profileToken: string): Promise<PlayerStats | null> {
   if (!statsEnabled) return null;
   const { db, playersTable } = await loadDb();
-  const { eq, and, gt, gte, count } = await import("drizzle-orm");
+  const { eq, and, gt, gte, count, isNull } = await import("drizzle-orm");
 
   const [row] = await db
     .select()
@@ -287,6 +370,7 @@ export async function getPlayerStats(profileToken: string): Promise<PlayerStats 
         and(
           gte(playersTable.rankedGames, MIN_RANKED_GAMES),
           gt(playersTable.rating, row.rating),
+          isNull(playersTable.deletedAt),
         ),
       );
     rank = Number(value) + 1;
@@ -308,18 +392,23 @@ export async function getPlayerStats(profileToken: string): Promise<PlayerStats 
 
 let leaderboardCache: { at: number; entries: LeaderboardEntry[] } | null = null;
 
+/** Forget the cached leaderboard (after an account deletion). */
+export function invalidateLeaderboard(): void {
+  leaderboardCache = null;
+}
+
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> {
   if (!statsEnabled) return [];
   if (leaderboardCache && Date.now() - leaderboardCache.at < LEADERBOARD_CACHE_MS) {
     return leaderboardCache.entries;
   }
   const { db, playersTable } = await loadDb();
-  const { gte, desc, asc } = await import("drizzle-orm");
+  const { gte, desc, asc, and, isNull } = await import("drizzle-orm");
 
   const rows = await db
     .select()
     .from(playersTable)
-    .where(gte(playersTable.rankedGames, MIN_RANKED_GAMES))
+    .where(and(gte(playersTable.rankedGames, MIN_RANKED_GAMES), isNull(playersTable.deletedAt)))
     // Ties: whoever reached the rating first (wins also count unranked games, so not used).
     .orderBy(desc(playersTable.rating), asc(playersTable.createdAt))
     .limit(LEADERBOARD_SIZE);

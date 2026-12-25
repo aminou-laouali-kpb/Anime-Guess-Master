@@ -10,7 +10,7 @@ export const TurnBanner: React.FC<{
   deadline: number | undefined;
 }> = ({ turnText, isMyTurn, showCountdown, deadline }) => (
   <div className={cn(
-    "py-1.5 px-4 text-center font-bold uppercase tracking-widest text-xs transition-colors shadow-sm z-30 relative",
+    "py-1.5 px-4 short:px-3 short:py-0 short:flex short:items-center short:justify-center short:w-64 short:shrink-0 text-center font-bold uppercase tracking-widest short:tracking-wide text-xs transition-colors shadow-sm z-30 relative",
     isMyTurn ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"
   )}>
     {/* Only the turn text is announced: the ticking seconds would talk non-stop. */}
