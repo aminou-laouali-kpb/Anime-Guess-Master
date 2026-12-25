@@ -80,6 +80,7 @@ class SocketIoGameSocket implements GameSocket {
         '${err['message']}',
         userMessage: data is Map ? data['message'] as String? : null,
         minVersion: data is Map ? data['minVersion'] as String? : null,
+        refused: true,
       );
     }
     return ConnectErrorEvent('$err');
@@ -108,7 +109,10 @@ class SocketIoGameSocket implements GameSocket {
   @override
   void send(ClientEvent event) {
     final payload = event.payload;
-    if (payload == null) {
+    if (event is LeaveRoom) {
+      // L'accusé suit l'ordre des messages : ce qui est arrivé avant est périmé.
+      _socket.emitWithAck(event.name, null, ack: ([_]) => _add(const LeaveAcknowledgedEvent()));
+    } else if (payload == null) {
       _socket.emit(event.name);
     } else {
       _socket.emit(event.name, payload);

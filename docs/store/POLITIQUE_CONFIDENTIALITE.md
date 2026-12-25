@@ -33,7 +33,7 @@ Contact pour toute question sur tes données : **privacy@animewho.app** ou [adre
 | **Vidéos récompensées** : identifiant de la récompense, emplacement | Te créditer la récompense une seule fois | Exécution du contrat | Jusqu'à la suppression du compte |
 | **Mesure d'audience** (écrans vus, parties jouées, identifiant d'instance Firebase) | Améliorer le jeu | **Consentement** (UE) ; sinon collecte limitée sans identifiant | 14 mois **[réglage Firebase à faire]** |
 | **Rapports de plantage** (modèle d'appareil, version, trace technique) | Corriger les bugs | Intérêt légitime | 90 jours |
-| **Tranche d'âge** (13-14, 15-17, 18+) déclarée au premier lancement | Appliquer les règles adaptées aux mineurs | Obligation légale | Tant que tu utilises l'app (stockée sur ton appareil) |
+| **Tranche d'âge** (moins de 13 ans, 13-15, 16 ans et plus) tirée du mois et de l'année de naissance demandés au premier lancement ; la date elle-même n'est pas gardée, seulement le mois où la tranche changera | Appliquer les règles adaptées aux mineurs | Obligation légale | Tant que tu utilises l'app (stockée sur ton appareil) |
 
 Nous ne vendons pas tes données. Nous ne faisons pas de profilage aux effets juridiques ou similaires.
 

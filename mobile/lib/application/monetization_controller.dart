@@ -7,6 +7,7 @@ import '../data/monetization/ads_service.dart';
 import '../data/monetization/analytics_service.dart';
 import '../data/monetization/purchases_service.dart';
 import '../data/monetization/wallet_repository.dart';
+import '../domain/age.dart';
 import '../domain/models/account_models.dart';
 import '../domain/monetization/ad_config.dart';
 import '../data/storage/key_value_store.dart';
@@ -15,6 +16,7 @@ import '../domain/models/protocol_models.dart';
 import '../domain/monetization/ad_policy.dart';
 import '../domain/monetization/products.dart';
 import '../domain/monetization/wallet.dart';
+import 'age_controller.dart';
 import 'providers.dart';
 
 /// Gain de la dernière partie, pour « Doubler mes Éclats ».
@@ -126,6 +128,9 @@ class MonetizationController extends Notifier<MonetizationState> {
     return MonetizationState(wallet: const WalletState(), history: history);
   }
 
+  /// Moins de 16 ans : pubs non personnalisées et jamais de demande ATT.
+  bool get _underAge => ref.read(ageControllerProvider) != AgeCategory.adult;
+
   AdHistory _loadHistory() {
     final raw = _store.getString(StoreKeys.adHistory);
     if (raw != null) {
@@ -154,11 +159,11 @@ class MonetizationController extends Notifier<MonetizationState> {
     if (_started) return;
     _started = true;
     try {
-      final consent = await _ads.gatherConsent();
+      final consent = await _ads.gatherConsent(underAgeOfConsent: _underAge);
       state = state.copyWith(consent: consent);
       _analytics.logEvent(AnalyticsEvents.consentResult, {'gdpr': _gdprLabel(consent), 'att': 'na'});
       _analytics.setUserProperty(AnalyticsUserProps.adConsent, _gdprLabel(consent));
-      await _ads.initialize();
+      await _ads.initialize(underAgeOfConsent: _underAge);
       unawaited(_ads.preload());
     } catch (_) {
       // Pas de pub plutôt qu'un jeu bloqué.
@@ -282,7 +287,7 @@ class MonetizationController extends Notifier<MonetizationState> {
     final notLost = won || draw;
     final history = state.history.recordGameCompleted(won: notLost);
     _setHistory(history);
-    if (_policy.shouldAskTracking(history)) state = state.copyWith(trackingPromptPending: true);
+    if (!_underAge && _policy.shouldAskTracking(history)) state = state.copyWith(trackingPromptPending: true);
     if (serverBacked) return; // le serveur crédite la partie : voir [onShardsEarned]
     final before = state.wallet.balance;
     final wallet = await _wallet.creditGame(

@@ -1,8 +1,13 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/game_controller.dart';
 import '../../application/monetization_controller.dart';
+import '../../application/providers.dart';
+import '../../domain/game/board.dart';
 import '../../domain/game/client_events.dart';
 import '../../domain/game/game_state.dart';
 import '../../domain/models/character.dart';
@@ -30,6 +35,11 @@ class ReactionRow extends ConsumerWidget {
   final VoidCallback? onSent;
   final bool showMute;
 
+  void _send(GameController controller, String emoji) {
+    controller.sendReaction(emoji);
+    onSent?.call();
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
@@ -44,11 +54,9 @@ class ReactionRow extends ConsumerWidget {
             button: true,
             label: reactionLabel(l, emoji),
             excludeSemantics: true,
+            onTap: () => _send(controller, emoji),
             child: InkResponse(
-              onTap: () {
-                controller.sendReaction(emoji);
-                onSent?.call();
-              },
+              onTap: () => _send(controller, emoji),
               radius: 22,
               child: Padding(padding: const EdgeInsets.all(6), child: Text(emoji, style: const TextStyle(fontSize: 26))),
             ),
@@ -136,6 +144,12 @@ class _FloatingEmoji extends StatelessWidget {
   }
 }
 
+/// Texte de la question d'une entrée du journal.
+String entryQuestion(BuildContext context, QnaEntry e) => e.verified && e.attribute != null && e.value != null
+    ? TraitLabels.of(Localizations.localeOf(context).languageCode)
+        .question(AppLocalizations.of(context), e.attribute!, e.value!)
+    : (e.question ?? '');
+
 /// Une ligne du journal de partie (et du récapitulatif de fin).
 class LogEntryView extends StatelessWidget {
   const LogEntryView({
@@ -144,6 +158,8 @@ class LogEntryView extends StatelessWidget {
     required this.myPlayerId,
     required this.opponentName,
     required this.characters,
+    this.eliminated,
+    this.onEliminate,
   });
 
   final GameLogEntry entry;
@@ -151,10 +167,14 @@ class LogEntryView extends StatelessWidget {
   final String? opponentName;
   final List<Character> characters;
 
+  /// En partie : personnages déjà écartés, et action pour écarter ceux que la
+  /// réponse à une de mes questions vérifiées exclut encore.
+  final Set<String>? eliminated;
+  final void Function(List<String> ids)? onEliminate;
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final labels = TraitLabels.of(Localizations.localeOf(context).languageCode);
     final opponent = opponentName ?? l.opponentDefault;
     String who(String id) => id == myPlayerId ? l.you : opponent;
 
@@ -171,10 +191,11 @@ class LogEntryView extends StatelessWidget {
 
     switch (entry) {
       case QnaEntry e:
-        final text = e.verified && e.attribute != null && e.value != null
-            ? labels.question(l, e.attribute!, e.value!)
-            : (e.question ?? '');
+        final text = entryQuestion(context, e);
         final yes = e.answer == Answer.yes;
+        final ruledOut = onEliminate == null || e.askerId != myPlayerId
+            ? const <String>[]
+            : Board.ruledOutBy(e, characters: characters, eliminated: eliminated ?? const {});
         return box(
           color: AppColors.mutedForeground,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -206,18 +227,25 @@ class LogEntryView extends StatelessWidget {
                 style: TextStyle(fontWeight: FontWeight.w900, color: yes ? AppColors.success : AppColors.destructive),
               ),
             ]),
+            if (ruledOut.isNotEmpty)
+              TextButton(
+                key: ValueKey('eliminate-${e.id}'),
+                onPressed: () => onEliminate!(ruledOut),
+                child: Text(l.eliminateCount(ruledOut.length)),
+              ),
           ]),
         );
       case GuessEntry e:
         final guessed = characters.where((c) => c.id == e.guessedCharacterId).firstOrNull;
+        final color = e.correct ? AppColors.success : AppColors.destructive;
         return box(
-          color: AppColors.destructive,
+          color: color,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(l.logGuessed(who(e.guesserId)),
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.destructive)),
+                style: TextStyle(fontWeight: FontWeight.w800, color: color)),
             Text(guessed?.name ?? '?', style: const TextStyle(fontWeight: FontWeight.w800)),
-            Text(l.logMissed.toUpperCase(),
-                style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.destructive)),
+            Text((e.correct ? l.logFound : l.logMissed).toUpperCase(),
+                style: TextStyle(fontWeight: FontWeight.w900, color: color)),
           ]),
         );
       case TimeoutEntry e:
@@ -230,70 +258,106 @@ class LogEntryView extends StatelessWidget {
   }
 }
 
-/// Bandeau « reconnexion en cours » et dialogue « connexion remplacée ».
+/// État de la connexion : mise à jour exigée, connexion fermée par le serveur,
+/// ou simple pastille tant qu'on n'est pas connecté.
 class ConnectionStatusOverlay extends ConsumerWidget {
   const ConnectionStatusOverlay({super.key});
+
+  Future<void> _update(BuildContext context, WidgetRef ref, String url) async {
+    final l = AppLocalizations.of(context);
+    final ok = await ref.read(openUrlProvider)(url);
+    if (!ok && context.mounted) showToast(context, l.updateFailed);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final replaced = ref.watch(gameControllerProvider.select((s) => s.connectionReplaced));
-    final connected = ref.watch(gameControllerProvider.select((s) => s.isConnected));
-    final once = ref.watch(gameControllerProvider.select((s) => s.hasConnectedOnce));
+    final (outdated, closed, connected, refused) = ref.watch(
+      gameControllerProvider.select((s) => (s.appOutdatedMessage, s.closedReason, s.isConnected, s.connectRefused)),
+    );
 
-    final outdated = ref.watch(gameControllerProvider.select((s) => s.appOutdatedMessage));
     if (outdated != null) {
-      // TODO(publication) : bouton vers la fiche du store (url_launcher).
-      return Positioned.fill(
-        child: ColoredBox(
-          color: AppColors.background,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.system_update, size: 40, color: AppColors.primary),
-                    const SizedBox(height: 12),
-                    Text(l.appOutdatedTitle, style: Theme.of(context).textTheme.headlineSmall),
-                    const SizedBox(height: 8),
-                    Text(outdated.isEmpty ? l.appOutdatedFallback : outdated,
-                        key: const Key('app-outdated'), textAlign: TextAlign.center),
-                  ]),
-                ),
+      final storeUrl = ref.watch(appConfigProvider).storeUrl(defaultTargetPlatform);
+      return _StatusCard(
+        icon: Icons.system_update,
+        iconColor: AppColors.primary,
+        title: l.appOutdatedTitle,
+        body: outdated.isEmpty ? l.appOutdatedFallback : outdated,
+        bodyKey: const Key('app-outdated'),
+        action: storeUrl.isEmpty
+            ? null
+            : FilledButton(
+                key: const Key('update-app'),
+                onPressed: () => _update(context, ref, storeUrl),
+                child: Text(l.updateApp),
               ),
-            ),
-          ),
+      );
+    }
+
+    if (closed != null && !connected) {
+      final message = ref.read(gameControllerProvider).closedMessage ?? '';
+      final (title, body, action) = switch (closed) {
+        SessionCloseReason.replaced => (l.connectionReplacedTitle, l.connectionReplacedBody, l.resumeHere),
+        SessionCloseReason.idle => (l.idleTitle, l.idleBody, l.reconnect),
+        SessionCloseReason.flood => (l.closedTitle, message.isEmpty ? l.closedBody : message, l.reconnect),
+      };
+      return _StatusCard(
+        icon: closed == SessionCloseReason.idle ? Icons.bedtime_outlined : Icons.wifi_off,
+        iconColor: AppColors.mutedForeground,
+        title: title,
+        body: body,
+        action: FilledButton(
+          key: const Key('resume-connection'),
+          onPressed: () => ref.read(gameControllerProvider.notifier).resumeHere(),
+          child: Text(action),
         ),
       );
     }
 
-    if (replaced) {
-      return Positioned.fill(
+    if (connected) return const SizedBox.shrink();
+    return _ConnectionPill(refused: refused);
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.body,
+    this.bodyKey,
+    this.action,
+  });
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String body;
+  final Key? bodyKey;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
         child: ColoredBox(
           color: AppColors.background.withValues(alpha: 0.95),
           child: Center(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Card(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.wifi_off, size: 40, color: AppColors.mutedForeground),
+                    Icon(icon, size: 40, color: iconColor),
                     const SizedBox(height: 12),
-                    Text(l.connectionReplacedTitle, style: Theme.of(context).textTheme.headlineSmall),
+                    Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
                     const SizedBox(height: 8),
-                    Text(l.connectionReplacedBody,
-                        textAlign: TextAlign.center, style: const TextStyle(color: AppColors.mutedForeground)),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () => ref.read(gameControllerProvider.notifier).resumeHere(),
-                        child: Text(l.resumeHere),
-                      ),
-                    ),
+                    Text(body,
+                        key: bodyKey,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.mutedForeground)),
+                    if (action != null) ...[
+                      const SizedBox(height: 16),
+                      SizedBox(width: double.infinity, child: action),
+                    ],
                   ]),
                 ),
               ),
@@ -301,33 +365,77 @@ class ConnectionStatusOverlay extends ConsumerWidget {
           ),
         ),
       );
-    }
+}
 
-    if (connected || !once) return const SizedBox.shrink();
+/// Pastille « connexion en cours ». Au lancement elle attend un peu (la
+/// première connexion prend normalement moins d'une seconde). Elle laisse
+/// passer les touches : les boutons du haut restent utilisables.
+class _ConnectionPill extends ConsumerStatefulWidget {
+  const _ConnectionPill({required this.refused});
+  final bool refused;
+
+  @override
+  ConsumerState<_ConnectionPill> createState() => _ConnectionPillState();
+}
+
+class _ConnectionPillState extends ConsumerState<_ConnectionPill> {
+  static const _patience = Duration(seconds: 2);
+  late bool _visible = ref.read(gameControllerProvider).hasConnectedOnce;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_visible) _timer = Timer(_patience, () => setState(() => _visible = true));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_visible && !widget.refused) return const SizedBox.shrink();
+    final l = AppLocalizations.of(context);
+    final once = ref.read(gameControllerProvider).hasConnectedOnce;
+    final text = widget.refused ? l.connectionRefused : (once ? l.connectionLost : l.connecting);
     return Positioned(
       top: 0,
       left: 0,
       right: 0,
-      child: Material(
-        color: const Color(0xFFFEF3C7),
+      child: IgnorePointer(
         child: SafeArea(
           bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF78350F)),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  l.connectionLost,
-                  style: const TextStyle(color: Color(0xFF451A03), fontWeight: FontWeight.w800, fontSize: 13),
+          child: Center(
+            child: Container(
+              key: const Key('connection-pill'),
+              // Laisse voir « retour » et « abandonner » de chaque côté.
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.62),
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(20)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF78350F)),
                 ),
-              ),
-            ]),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    text,
+                    style: const TextStyle(
+                      color: Color(0xFF451A03),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
           ),
         ),
       ),

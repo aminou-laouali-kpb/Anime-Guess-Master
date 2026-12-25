@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -43,32 +45,37 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
     if (nav != null && nav.mounted && nav.canPop()) nav.pop();
   }
 
-  /// Après une de MES questions vérifiées, propose d'écarter d'un coup les
-  /// personnages exclus par la réponse (garantie vraie).
-  void _offerAutoEliminate(GameLogEntry entry, GameState game) {
-    if (entry is! QnaEntry || entry.isRestored || !entry.verified) return;
-    if (entry.askerId != game.myPlayerId || entry.attribute == null || entry.value == null) return;
-    final ruledOut = Board.ruledOut(
-      characters: game.characters,
-      eliminated: _eliminated,
-      attribute: entry.attribute!,
-      value: entry.value!,
-      answer: entry.answer,
-    );
-    if (ruledOut.isEmpty) return;
+  /// Réponse à une de MES questions : toujours affichée (sinon elle n'est que
+  /// dans l'historique). Si elle est garantie vraie, propose aussi d'écarter
+  /// d'un coup les personnages exclus ; l'historique garde ce bouton.
+  void _showAnswer(GameLogEntry entry, GameState game) {
+    if (entry is! QnaEntry || entry.isRestored || entry.askerId != game.myPlayerId) return;
     final l = AppLocalizations.of(context);
-    final answer = entry.answer == Answer.yes ? l.yesUpper : l.noUpper;
+    final ruledOut = Board.ruledOutBy(entry, characters: game.characters, eliminated: _eliminated);
+    final answer = l.answerToast(entry.answer == Answer.yes ? l.yesUpper : l.noUpper);
+    final question = entryQuestion(context, entry);
     showToast(
       context,
-      '${l.answerToast(answer)} — ${l.ruledOutCount(ruledOut.length)}',
-      duration: const Duration(seconds: 8),
-      action: SnackBarAction(
-        label: l.eliminateThem,
-        onPressed: () {
-          if (mounted) _setEliminated({..._eliminated, ...ruledOut});
-        },
-      ),
+      ruledOut.isEmpty ? '« $question »\n$answer' : '« $question »\n$answer — ${l.ruledOutCount(ruledOut.length)}',
+      duration: Duration(seconds: ruledOut.isEmpty ? 5 : 8),
+      action: ruledOut.isEmpty
+          ? null
+          : SnackBarAction(
+              label: l.eliminateThem,
+              onPressed: () {
+                if (mounted) _setEliminated({..._eliminated, ...ruledOut});
+              },
+            ),
     );
+  }
+
+  /// Ce que l'adversaire vient de demander au jeu : sans cette ligne, une
+  /// question vérifiée passe inaperçue.
+  String? _opponentMove(GameState game) {
+    final last = game.gameLog.lastOrNull;
+    if (last is! QnaEntry || !last.verified || last.askerId == game.myPlayerId) return null;
+    final l = AppLocalizations.of(context);
+    return l.opponentAsked(entryQuestion(context, last), last.answer == Answer.yes ? l.yesUpper : l.noUpper);
   }
 
   Future<void> _openAsk(GameState game) async {
@@ -143,7 +150,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
     });
     ref.listen(gameControllerProvider.select((s) => s.gameLog), (prev, next) {
       if (next.isNotEmpty && (prev == null || prev.isEmpty || prev.last.id != next.last.id)) {
-        _offerAutoEliminate(next.last, ref.read(gameControllerProvider));
+        _showAnswer(next.last, ref.read(gameControllerProvider));
       }
     });
 
@@ -219,6 +226,18 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                     ),
                 ]),
               ),
+              if (_opponentMove(game) case final move?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                  child: Text(
+                    move,
+                    key: const Key('opponent-move'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.secondary),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -236,6 +255,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
                     character: c,
                     eliminated: eliminated.contains(c.id),
                     onTap: () => _setEliminated(Board.toggle(_eliminated, c.id)),
+                    onLongPress: () => showCharacterSheet(context, c),
                   ),
                 ),
               ),
@@ -308,7 +328,7 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
               ),
             ]),
           ),
-          if (game.pendingQuestion != null) _IncomingQuestion(game: game),
+          if (game.pendingQuestion != null) _IncomingQuestion(key: ValueKey(game.pendingQuestion), game: game),
           if (game.awaitingAnswerFor != null) _AwaitingAnswer(game: game),
           if (game.extraLifePending) _ExtraLifeOffer(game: game),
         ]),
@@ -318,71 +338,116 @@ class _PlayingScreenState extends ConsumerState<PlayingScreen> {
 }
 
 /// On me pose une question libre : je dois répondre (bloquant, comme le web).
-class _IncomingQuestion extends ConsumerWidget {
-  const _IncomingQuestion({required this.game});
+class _IncomingQuestion extends ConsumerStatefulWidget {
+  const _IncomingQuestion({super.key, required this.game});
   final GameState game;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_IncomingQuestion> createState() => _IncomingQuestionState();
+}
+
+class _IncomingQuestionState extends ConsumerState<_IncomingQuestion> {
+  /// La question surgit sous le doigt de quelqu'un qui écartait des cartes :
+  /// les touches des premiers instants ne sont pas des réponses.
+  static const _guard = Duration(milliseconds: 450);
+  bool _armed = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_guard, () => _armed = true);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _answer(Answer answer) {
+    if (_armed) ref.read(gameControllerProvider.notifier).answerQuestion(answer);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final game = widget.game;
     final c = game.myCharacter;
-    final controller = ref.read(gameControllerProvider.notifier);
     return Positioned.fill(
       child: ColoredBox(
         color: Colors.black.withValues(alpha: 0.7),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(l.questionReceived.toUpperCase(),
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.secondary)),
-                  const SizedBox(height: 14),
-                  Text('« ${game.pendingQuestion} »',
-                      key: const Key('incoming-question'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  Countdown(
-                    deadline: game.timer?.deadline,
-                    builder: (context, seconds, urgent) => Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(l.answerWithin(seconds),
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: urgent ? AppColors.destructive : AppColors.mutedForeground)),
-                    ),
-                  ),
-                  if (c != null) ...[
-                    const SizedBox(height: 8),
-                    Text(l.yourCharacterIs(c.name, c.universe),
-                        textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ],
-                  const SizedBox(height: 4),
-                  Text(l.answerHonestly,
-                      textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
-                  const SizedBox(height: 18),
-                  Row(children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: AppColors.success, minimumSize: const Size(0, 56)),
-                        onPressed: () => controller.answerQuestion(Answer.yes),
-                        icon: const Icon(Icons.check),
-                        label: Text(l.yesUpper, style: const TextStyle(fontSize: 20)),
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  // Le texte défile, les deux réponses restent toujours visibles.
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(l.questionReceived.toUpperCase(),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.secondary)),
+                          const SizedBox(height: 14),
+                          Text('« ${game.pendingQuestion} »',
+                              key: const Key('incoming-question'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                          Countdown(
+                            deadline: game.timer?.deadline,
+                            builder: (context, seconds, urgent) => Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(l.answerWithin(seconds),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: urgent ? AppColors.destructive : AppColors.mutedForeground)),
+                            ),
+                          ),
+                          if (c != null) ...[
+                            const SizedBox(height: 8),
+                            Text(l.yourCharacterIs(c.name, c.universe),
+                                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            TraitDetails(character: c),
+                          ],
+                          const SizedBox(height: 4),
+                          Text(l.answerHonestly,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 12, color: AppColors.mutedForeground)),
+                        ]),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: AppColors.guessRed, minimumSize: const Size(0, 56)),
-                        onPressed: () => controller.answerQuestion(Answer.no),
-                        icon: const Icon(Icons.close),
-                        label: Text(l.noUpper, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(height: 18),
+                    Row(children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const Key('answer-yes'),
+                          style:
+                              FilledButton.styleFrom(backgroundColor: AppColors.success, minimumSize: const Size(0, 56)),
+                          onPressed: () => _answer(Answer.yes),
+                          icon: const Icon(Icons.check),
+                          label: Text(l.yesUpper, style: const TextStyle(fontSize: 20)),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton.icon(
+                          key: const Key('answer-no'),
+                          style:
+                              FilledButton.styleFrom(backgroundColor: AppColors.guessRed, minimumSize: const Size(0, 56)),
+                          onPressed: () => _answer(Answer.no),
+                          icon: const Icon(Icons.close),
+                          label: Text(l.noUpper, style: const TextStyle(fontSize: 20)),
+                        ),
+                      ),
+                    ]),
                   ]),
-                ]),
+                ),
               ),
             ),
           ),
@@ -499,7 +564,7 @@ class _AwaitingAnswer extends StatelessWidget {
       child: ColoredBox(
         color: AppColors.background.withValues(alpha: 0.8),
         child: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Container(
               padding: const EdgeInsets.all(24),
@@ -522,8 +587,19 @@ class _AwaitingAnswer extends StatelessWidget {
                         style: const TextStyle(color: AppColors.mutedForeground, fontWeight: FontWeight.w700)),
                   ),
                 ),
+                // Son chrono est arrêté pendant ce temps : le dire, et laisser sortir.
+                if (!game.opponentConnected)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(l.opponentDisconnectedBanner,
+                        key: const Key('awaiting-disconnected'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.warning, fontWeight: FontWeight.w800)),
+                  ),
                 const SizedBox(height: 16),
                 const LinearProgressIndicator(),
+                const SizedBox(height: 8),
+                LeaveGameButton(countsAsLoss: !game.vsBot),
               ]),
             ),
           ),
@@ -761,8 +837,12 @@ class _LogSheet extends ConsumerWidget {
                   itemBuilder: (context, i) => LogEntryView(
                     entry: game.gameLog[game.gameLog.length - 1 - i],
                     myPlayerId: game.myPlayerId,
-                    opponentName: game.opponent?.name,
+                    opponentName: game.opponentDisplayName,
                     characters: game.characters,
+                    eliminated: game.myEliminatedIds.toSet(),
+                    onEliminate: (ids) => ref
+                        .read(gameControllerProvider.notifier)
+                        .syncEliminations({...ref.read(gameControllerProvider).myEliminatedIds, ...ids}),
                   ),
                 ),
         ),

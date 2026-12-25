@@ -66,8 +66,8 @@ class StoreKeys {
   /// Jeton de session secret : rend sa place au joueur après une coupure.
   static const sessionToken = 'anime_who_session';
 
-  /// Jeton de profil (statistiques, classement). TODO(spec §1) : le déplacer
-  /// dans le trousseau sécurisé (`flutter_secure_storage`) avant la sortie.
+  /// Jeton de profil (statistiques, classement). Comme le jeton de session, il
+  /// est rangé dans le trousseau (voir secure_key_value_store.dart).
   static const profileToken = 'anime_who_profile';
   static const playerName = 'anime_who_name';
   static const muteReactions = 'anime_who_mute_reactions';
@@ -80,6 +80,9 @@ class StoreKeys {
   /// Joueurs bloqués `[{key, name}]`, renvoyés au serveur à chaque connexion.
   static const blockedPlayers = 'anime_who_blocked';
   static const verifiedOnly = 'anime_who_verified_only';
+
+  /// Tranche d'âge (`AgeRecord`), jamais envoyée au serveur.
+  static const age = 'anime_who_age';
 }
 
 /// Identifiant d'installation (22 caractères base64url), créé au premier appel.

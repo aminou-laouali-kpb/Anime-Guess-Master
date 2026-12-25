@@ -28,6 +28,19 @@ class Board {
     ];
   }
 
+  /// Comme [ruledOut], pour une entrée du journal. Vide si la question était
+  /// libre : sa réponse n'est pas garantie.
+  static List<String> ruledOutBy(QnaEntry e, {required List<Character> characters, required Set<String> eliminated}) =>
+      !e.verified || e.attribute == null || e.value == null
+          ? const []
+          : ruledOut(
+              characters: characters,
+              eliminated: eliminated,
+              attribute: e.attribute!,
+              value: e.value!,
+              answer: e.answer,
+            );
+
   /// Personnages qu'on peut encore deviner (non écartés).
   static List<Character> guessable(List<Character> characters, Set<String> eliminated) =>
       [for (final c in characters) if (!eliminated.contains(c.id)) c];

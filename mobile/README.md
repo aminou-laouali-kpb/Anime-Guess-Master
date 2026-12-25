@@ -3,7 +3,7 @@
 Portage du jeu web AnimeWho (`artifacts/anime-guess-who`) en application iOS + Android, une seule base de code Flutter. L'app parle au **serveur existant** (`artifacts/api-server`) : même protocole temps réel que le web, plus le contrat mobile décrit dans [`docs/mobile/SERVER_CHANGES.md`](../docs/mobile/SERVER_CHANGES.md).
 
 - SDK : Flutter 3.47 / Dart 3.13. Identifiant : `com.animewho.app` (Android et iOS). Nom affiché : **AnimeWho**.
-- Tout est en français ; l'i18n est prête (`lib/l10n/app_fr.arb`, `flutter_localizations`).
+- Français et anglais selon la langue du téléphone, français pour les autres (`lib/l10n/`). Les messages d'erreur du serveur restent en français dans les deux cas.
 
 ## Lancer
 
@@ -21,6 +21,9 @@ Serveur local (à la racine du dépôt) : `pnpm install` puis `PORT=8080 pnpm --
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `API_BASE_URL` | `http://10.0.2.2:8080` en debug Android, sinon `https://api.animewho.app` (**placeholder à remplacer**) | Adresse du serveur (HTTP + Socket.IO sur `/api/socket.io`) |
+| `WEB_URL` | vide | Adresse du site, pour les liens d'invitation ([`LIENS_INVITATION.md`](../docs/mobile/LIENS_INVITATION.md)). Vide : seul le code est partagé |
+| `ANDROID_STORE_URL` | fiche Play de `com.animewho.app` | Bouton « Mettre à jour » |
+| `IOS_STORE_URL` | vide (bouton masqué) | Idem, `https://apps.apple.com/app/id…` une fois l'app créée |
 | `ENABLE_ADMOB` | `false` | `true` : vraies pubs AdMob (IDs de **test** Google). Sinon régie factice |
 | `REVENUECAT_APPLE_KEY` / `REVENUECAT_GOOGLE_KEY` | vide | Clé publique RevenueCat. Vide : boutique factice (aucun paiement) |
 | `VERBOSE_ANALYTICS` | `true` en debug | Affiche les événements analytics dans la console |
@@ -42,20 +45,45 @@ ANIMEWHO_LIVE_URL=http://127.0.0.1:8080 flutter test test/integration
 ANIMEWHO_OUTDATED_URL=http://127.0.0.1:8081 flutter test test/integration --plain-name "version trop ancienne"
 ```
 
+## Icônes et écran de lancement
+
+`python3 tool/generate_icons.py` (Pillow) redessine toutes les icônes et images de lancement (Android, iOS, web), dans le style de l'icône du site. Les fichiers produits sont versionnés.
+
+## APK d'essai
+
+GitHub › *Actions* › *Mobile (Flutter)* › *Run workflow*, avec l'adresse du serveur ; l'APK est dans *Artifacts* (`animewho-debug-apk`). Pour ne pas la retaper : variables de dépôt `MOBILE_API_BASE_URL` et `MOBILE_WEB_URL`. Sans adresse, l'APK cherche un serveur local depuis l'émulateur.
+
+## Signature Android
+
+Pour le Play Store, créer une clé d'envoi (`keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`), la sauvegarder hors du dépôt, puis écrire `android/key.properties` (ignoré par Git) :
+
+```properties
+storeFile=/chemin/vers/upload.jks
+storePassword=…
+keyAlias=upload
+keyPassword=…
+```
+
+Sans ce fichier, `flutter build apk --release` signe avec la clé de **debug** (essais sur son téléphone seulement) et `flutter build appbundle` s'arrête avec un message. La réduction du code (R8) est celle que le plugin Flutter active déjà en release ; aucune règle ajoutée.
+
 ## Architecture
 
 | Couche | Dossier | Contenu |
 |---|---|---|
 | Domaine (Dart pur, testé) | `lib/domain/` | Modèles (`models/`), protocole typé (`game/server_events.dart`, `client_events.dart`), **réducteur pur** de l'état de jeu (`game/game_reducer.dart`, copie fidèle de `GameContext.tsx`), logique de grille (`game/board.dart`), règles de fréquence pub (`monetization/ad_policy.dart`), Éclats / coffre / pack de démarrage (`monetization/wallet.dart`), catalogue IAP (`products.dart`) |
-| Données | `lib/data/` | `socket/game_socket.dart` (Socket.IO, interface + implémentation), `api/` (HTTP public et routes compte en `Bearer`), `storage/` (shared_preferences), `monetization/` (interfaces `AdsService`, `PurchasesService`, `WalletRepository`, `AnalyticsService` + implémentations réelles et factices) |
+| Données | `lib/data/` | `socket/game_socket.dart` (Socket.IO, interface + implémentation), `api/` (HTTP public et routes compte en `Bearer`), `storage/` (shared_preferences ; jetons dans le trousseau via `SecureKeyValueStore`), `monetization/` (interfaces `AdsService`, `PurchasesService`, `WalletRepository`, `AnalyticsService` + implémentations réelles et factices) |
 | Application | `lib/application/` | Riverpod : `GameController` (socket ↔ réducteur ↔ stockage, cycle de vie), `MonetizationController` (pubs, achats, portefeuille), `providers.dart` (injection) |
 | Interface | `lib/ui/` | Écrans (accueil, file/salle, sélection, partie, fin, boutique, classement, coffre, réglages) et widgets ; thème sombre « Midnight Anime » repris de `src/index.css` |
 
 **Gestion d'état : Riverpod 3 (Notifier, sans génération de code).** Choisi plutôt que Provider pour : l'injection et la surcharge de chaque service dans les tests (`ProviderContainer(overrides: …)`, sans `BuildContext`), les `select` qui évitent de redessiner la grille de 24 cartes à chaque tic de chrono, et un contrôleur testable hors widgets (le test d'intégration réel pilote le même `GameController` que l'UI).
 
-**Reconnexion transparente** : le jeton de session (`session`) est persisté et relu à **chaque** handshake ; Socket.IO se reconnecte seul après une coupure ; au retour d'arrière-plan l'app reconnecte (et force une nouvelle connexion après 30 s d'absence, iOS laissant des sockets « zombies ») ; le serveur renvoie `state_sync` (phase, éliminations, chrono restant, journal). En file d'attente, l'app se remet en file ; si la partie est perdue, retour à l'accueil avec un message. « Connexion remplacée » (partie ouverte ailleurs) : bouton « Reprendre ici ».
+**Reconnexion transparente** : le jeton de session (`session`) est persisté et relu à **chaque** handshake ; Socket.IO se reconnecte seul après une coupure ; toute demande d'entrée en partie attend `state_sync` (une seule est envoyée, et une partie en cours passe avant) ; au retour d'arrière-plan l'app reconnecte (et force une nouvelle connexion après 30 s d'absence, iOS laissant des sockets « zombies ») ; le serveur renvoie `state_sync` (phase, éliminations, chrono restant, journal). Partie quittée hors ligne : elle est aussi quittée côté serveur au retour. En file d'attente, l'app se remet en file ; si la partie est perdue, retour à l'accueil avec un message. Fermeture voulue par le serveur (`session_closed`) : inactivité → reprise au retour dans l'app ; partie ouverte ailleurs → bouton « Reprendre ici ».
 
-**Casting indépendant du code** : personnages, traits, univers et portraits viennent du serveur ; aucun nom de personnage ni d'œuvre dans l'app. Le trait `anime` est affiché « Univers » (prêt pour le casting original du BUSINESS_PLAN §6). Les traductions de traits ne couvrent que des mots génériques (couleurs, espèces génériques) ; une valeur inconnue s'affiche telle quelle. Aucune mention de « Qui est-ce ? » (vérifié par un test). Portraits : `cached_network_image` avec repli « initiales sur dégradé ».
+**Âge** (`domain/age.dart`) : mois et année de naissance avant toute chose. Moins de 13 ans : refusé, rien n'est envoyé au serveur ni aux régies, y compris aux lancements suivants. Moins de 16 ans : questions vérifiées par défaut, pubs marquées, pas d'ATT. Seuls la tranche et le mois où elle change sont gardés ; le jour n'étant pas demandé, l'anniversaire compte à partir du mois suivant.
+
+**Jetons** : trousseau iOS / Android Keystore, lus une fois au démarrage, migrés depuis les préférences ; si le trousseau est en panne, l'app continue avec les préférences. Ils sont exclus de la sauvegarde Android (clé non transférable) : un nouveau téléphone repart avec un nouveau profil.
+
+**Casting indépendant du code** : personnages, traits, univers et portraits viennent du serveur ; aucun nom de personnage ni d'œuvre dans l'app. Le trait `anime` est affiché « Univers » (casting original : 72 personnages, 10 univers). Les traductions de traits ne couvrent que des mots génériques (couleurs, espèces génériques) ; une valeur inconnue s'affiche telle quelle. Aucune mention de « Qui est-ce ? » (vérifié par un test). Portraits : `cached_network_image` avec repli « initiales sur dégradé ».
 
 **Monétisation** (MONETISATION_SPEC.md) : toutes les règles de fréquence sont dans `AdPolicy` (pure, testée) : interstitiel `int_post_game` seulement en quittant l'écran de fin, jamais avant la 4e partie ni les 24 premières heures, 2 parties et 180 s entre deux, 6/jour, pas après 2 défaites, pas si une revanche est en jeu, pas après un achat (10 min) ou une vidéo (120 s), partie ≥ 60 s ; vidéos récompensées 10/jour au total + plafonds par emplacement ; bannières seulement Accueil / File / Classement ; **aucune pub en Sélection ni en Partie**. Les valeurs viennent de `GET /api/config` (`remoteConfig`) avec les défauts de la spec. Consentement UMP avant toute requête pub ; ATT (iOS) demandé après la 2e partie, précédé d'un écran explicatif. Boutique : Sans pub, pack de démarrage (3e partie → J+7), packs d'Éclats, Éclats gratuits (vidéo), cosmétiques (si le serveur les fournit), Restaurer mes achats. Coffre quotidien (série de 7 jours) + coffre bonus en vidéo.
 
@@ -69,24 +97,26 @@ ANIMEWHO_OUTDATED_URL=http://127.0.0.1:8081 flutter test test/integration --plai
 - La « Partie rapide → proposer l'ordinateur » apparaît après 15 s (comme le web ; la spec propose 20 s via `queue_bot_fallback_s`).
 - Le titre de l'écran « Deviner » est « Ton pronostic » (le web utilisait la marque Hasbro). Le dialogue de pseudo n'évoque plus d'œuvre (« Choisis ton nom de combat »).
 - Les messages d'erreur du serveur (`error`) sont affichés tels quels (déjà en français).
-- Le serveur ne crédite pas encore les Éclats de fin de partie ni le coffre gratuit (SERVER_CHANGES §6) : en mode serveur, « Doubler mes Éclats » et le coffre gratuit sont masqués (le coffre bonus en vidéo reste proposé) ; en mode local ils fonctionnent.
-- Indice / vie supplémentaire contre l'ordinateur (`rw_bot_hint`, `rw_bot_extra_life`) : prévus dans `AdPolicy` mais non proposés tant que le serveur n'a pas `use_bot_hint` / `use_bot_extra_life`.
+- Éclats de fin de partie, « Doubler », coffre, indice et vie supplémentaire contre l'ordinateur : c'est le serveur qui crédite et décide. Sans base de données côté serveur, indice et vie ne sont pas proposés.
+- Portrait imposé sur téléphone (la grille est inutilisable couchée) ; libre sur tablette.
+- Un lien d'invitation reçu pendant une partie attend la fin de celle-ci.
+- Pas de notification quand un adversaire est trouvé (vibration seulement, app ouverte) : une vraie notification demande Firebase Cloud Messaging et une permission.
 
 ## Reste à faire avant soumission aux stores
 
 1. **AdMob** : créer l'app et les blocs (`int_post_game`, `rw_*`, `ban_*`), remplacer les IDs de test dans `lib/data/monetization/admob_ads_service.dart`, `AndroidManifest.xml` (`APPLICATION_ID`) et `Info.plist` (`GADApplicationIdentifier`) ; configurer la SSV vers `/api/admob/ssv` ; resynchroniser `SKAdNetworkItems` avec la liste Google ; configurer le message UMP (RGPD) dans la console AdMob.
 2. **RevenueCat / stores** : créer les produits (`animewho.noads`, `animewho.starter_pack`, `animewho.shards_100/550/1200`) et les droits `no_ads` / `plus` ; webhook vers `/api/webhooks/revenuecat` ; passer les clés en `--dart-define`.
-3. **Casting original** (BUSINESS_PLAN §6) côté serveur : l'app n'a rien à changer.
-4. **Icônes et écran de lancement** (icônes Flutter par défaut actuellement), captures, fiche store sans nom d'œuvre ni « Qui est-ce ».
-5. **Signature** : keystore Android (`signingConfig` release, aujourd'hui la clé de debug) ; certificats et profils iOS ; `ios/Podfile` (iOS ≥ 13) généré au premier `pod install`.
-6. Vraie **URL de production** (`AppConfig.productionPlaceholderUrl`) en HTTPS.
-7. Jeton de profil dans le trousseau (`flutter_secure_storage`, spec §1) ; écran d'âge (spec §1) ; liaison Sign in with Apple / Google ; Firebase Analytics (+ Consent Mode) et Remote Config derrière les interfaces existantes ; bouton « Mettre à jour » vers la fiche store (`url_launcher`) ; partage du code de partie (`share_plus`, liens profonds `animewho.app/p/CODE`).
-8. Traduction anglaise : `lib/l10n/app_en.arb` + table `_en` dans `trait_labels.dart`.
+3. **Signature** : clé d'envoi Android (ci-dessus) ; certificats et profils iOS ; `ios/Podfile` (iOS ≥ 13) généré au premier `pod install`.
+4. Vraie **URL de production** (`API_BASE_URL`, ou `AppConfig.productionPlaceholderUrl`) en HTTPS ; `WEB_URL` et les deux fichiers à héberger ([`LIENS_INVITATION.md`](../docs/mobile/LIENS_INVITATION.md)) ; `IOS_STORE_URL`.
+5. **Essais sur de vrais téléphones** : rien de natif n'a pu être compilé ici. À regarder : trousseau (mise à jour depuis une ancienne version comprise), partage, liens d'invitation, icônes, écran de lancement Android 12+, formulaire UMP.
+6. Liaison Sign in with Apple / Google ; Firebase Analytics (+ Consent Mode) et Remote Config derrière les interfaces existantes.
+7. Captures et fiche store, sans nom d'œuvre ni « Qui est-ce ».
+8. iOS en anglais : traduire `NSUserTrackingUsageDescription` (`en.lproj/InfoPlist.strings`, à ajouter depuis Xcode).
 
 ## Besoins côté serveur (pour l'équipe serveur)
 
 - **Origine** : l'app native n'envoie pas d'en-tête `Origin` → acceptée par `origin.ts` (vérifié en test réel). Pour la version web Flutter : ajouter son adresse à `ALLOWED_ORIGINS`.
 - Le contrat de `docs/mobile/SERVER_CHANGES.md` est implémenté côté app et vérifié contre le serveur (handshake mobile, `app_outdated`, `player_blocked` / `player_reported`, `GET /api/config`). Les routes `/api/me*` et `/api/shop/*` sont testées contre un faux serveur conforme (le serveur local de test n'avait pas de `DATABASE_URL`).
-- À venir (§6 du contrat) et attendu par l'app : Éclats de fin de partie + « Doubler » (`rw_double_shards`), coffre quotidien gratuit, `use_bot_hint` / `use_bot_extra_life` / `bot_ad_pause`, cosmétiques diffusés dans `room_joined` / `game_start`.
-- Libellés de traits localisés fournis par le serveur (ou liste fermée de valeurs) quand le casting original arrivera : aujourd'hui l'app traduit les valeurs connues et affiche les autres telles quelles.
-- Messages `error` du serveur en français uniquement : prévoir des codes d'erreur stables pour l'anglais.
+- À venir (§6 du contrat) : cosmétiques diffusés dans `room_joined` / `game_start`.
+- Traits : l'app traduit les valeurs connues (tous ceux du casting original, vérifié par un test) et affiche les autres telles quelles.
+- Messages `error` en français uniquement : prévoir des codes d'erreur stables pour l'anglais.

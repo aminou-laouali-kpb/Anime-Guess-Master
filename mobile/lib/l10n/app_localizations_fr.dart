@@ -597,9 +597,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get noticeOpponentReconnected => 'Ton adversaire est de retour !';
 
   @override
-  String get noticeOpponentLeftGame => 'Ton adversaire a quitté la partie.';
-
-  @override
   String get noticeOpponentLeftRoom => 'Ton adversaire a quitté la salle.';
 
   @override
@@ -1069,4 +1066,91 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get extraLifeDecline => 'Terminer la partie';
+
+  @override
+  String get cancelledTitle => 'Partie annulée';
+
+  @override
+  String get cancelledSubtitle =>
+      'Ton adversaire est parti avant le début : rien n’est compté.';
+
+  @override
+  String get logFound => 'Trouvé !';
+
+  @override
+  String eliminateCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Écarter $count personnages',
+      one: 'Écarter 1 personnage',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String opponentAsked(String question, String answer) {
+    return 'L’adversaire a demandé : « $question » $answer';
+  }
+
+  @override
+  String get characterSheetHint => 'Voir sa fiche';
+
+  @override
+  String get ageTitle => 'Ta date de naissance';
+
+  @override
+  String get ageBody =>
+      'Indique le mois et l’année. Cette information reste sur ton appareil.';
+
+  @override
+  String get ageMonth => 'Mois';
+
+  @override
+  String get ageYear => 'Année';
+
+  @override
+  String get ageRefusedTitle => 'AnimeWho n’est pas disponible pour toi';
+
+  @override
+  String get ageRefusedBody =>
+      'Tu ne peux pas utiliser cette app pour le moment. Aucune information n’a été envoyée.';
+
+  @override
+  String get shareInvite => 'Partager l’invitation';
+
+  @override
+  String shareInviteText(String code) {
+    return 'Viens me défier sur AnimeWho ! Code de la partie : $code';
+  }
+
+  @override
+  String get updateApp => 'Mettre à jour';
+
+  @override
+  String get updateFailed =>
+      'Impossible d’ouvrir le store. Cherche « AnimeWho » dans l’app du store.';
+
+  @override
+  String get connecting => 'Connexion au serveur…';
+
+  @override
+  String get connectionRefused =>
+      'Serveur très demandé : nouvel essai automatique…';
+
+  @override
+  String get idleTitle => 'Tu es toujours là ?';
+
+  @override
+  String get idleBody =>
+      'La connexion a été mise en pause après un moment sans activité.';
+
+  @override
+  String get closedTitle => 'Connexion fermée';
+
+  @override
+  String get closedBody => 'Le serveur a fermé la connexion.';
+
+  @override
+  String get reconnect => 'Se reconnecter';
 }

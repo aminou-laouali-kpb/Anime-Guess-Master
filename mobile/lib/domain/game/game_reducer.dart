@@ -18,7 +18,6 @@ enum NoticeKind {
   opponentWrongGuess,
   opponentDisconnected,
   opponentReconnected,
-  opponentLeftGame,
   opponentLeftRoom,
   opponentWantsRematch,
   serverMessage,
@@ -136,16 +135,37 @@ GameReduction reduceGameEvent(
 
   switch (event) {
     case ConnectedEvent():
-      return only(s.copyWith(isConnected: true, hasConnectedOnce: true, connectionReplaced: false));
+      return only(s.copyWith(
+        isConnected: true,
+        hasConnectedOnce: true,
+        synced: false,
+        connectRefused: false,
+        closedReason: null,
+        closedMessage: null,
+      ));
 
     case DisconnectedEvent():
-      return only(s.copyWith(isConnected: false, connectionReplaced: event.byServer ? true : null));
+      return only(s.copyWith(
+        isConnected: false,
+        synced: false,
+        // Un serveur qui ferme sans donner de raison : session ouverte ailleurs.
+        closedReason: s.closedReason ?? (event.byServer ? SessionCloseReason.replaced : null),
+      ));
+
+    case SessionClosedEvent(:final reason, :final message):
+      return only(s.copyWith(closedReason: reason, closedMessage: message));
+
+    case LeaveAcknowledgedEvent():
+      return only(s);
 
     case ConnectErrorEvent(:final message):
       if (event.appOutdated) {
         // Ne pas réessayer : le joueur doit mettre l'app à jour.
         return only(s.copyWith(appOutdatedMessage: event.userMessage ?? ''));
       }
+      // L'app réessaie toute seule : ne le dire qu'une fois.
+      if (event.refused && s.connectRefused) return only(s);
+      if (event.refused) s = s.copyWith(connectRefused: true);
       if (message == 'too_many_connections') {
         return GameReduction(s, [ShowNotice(notice(NoticeKind.tooManyConnections, NoticeSeverity.error))]);
       }
@@ -167,10 +187,19 @@ GameReduction reduceGameEvent(
       return GameReduction(s.copyWith(ratingUpdate: update), [const SendEvent(GetMyStats())]);
 
     case StateSyncEvent(:final room):
+      s = s.copyWith(synced: true);
       if (room != null) return only(applySnapshot(s, room, now));
       if (s.phase == GamePhase.queue) {
         // Le serveur retire de la file les joueurs déconnectés : on se remet en file.
         return GameReduction(s, [SendEvent(JoinLobby(s.myName))]);
+      }
+      if (s.phase == GamePhase.lobby && s.roomCode == null) {
+        // Coupure avant d'avoir reçu le code : la demande s'est perdue.
+        return GameReduction(s, [SendEvent(CreateRoom(s.myName))]);
+      }
+      if (s.phase == GamePhase.ended) {
+        // La salle a expiré : le résultat reste affiché, sans revanche possible.
+        return only(s.copyWith(opponentLeft: true, rematchRequestedBy: null, timer: null));
       }
       if (s.phase != GamePhase.home) {
         return GameReduction(
@@ -271,8 +300,13 @@ GameReduction reduceGameEvent(
 
     case WrongGuessEvent():
       final mine = event.guesserId == s.myPlayerId;
+      // Mon mauvais pronostic : ce personnage est exclu, on l'écarte.
+      final crossedOut = mine && !s.myEliminatedIds.contains(event.guessedCharacterId)
+          ? [...s.myEliminatedIds, event.guessedCharacterId]
+          : null;
       return GameReduction(
         s.copyWith(
+          myEliminatedIds: crossedOut,
           gameLog: [
             ...s.gameLog,
             GuessEntry(id: newLogId(), guesserId: event.guesserId, guessedCharacterId: event.guessedCharacterId),
@@ -281,6 +315,7 @@ GameReduction reduceGameEvent(
           currentTurnId: event.currentTurnPlayerId,
         ),
         [
+          if (crossedOut != null) SendEvent(SyncEliminations(crossedOut)),
           ShowNotice(mine
               ? notice(NoticeKind.myWrongGuess, NoticeSeverity.error)
               : notice(NoticeKind.opponentWrongGuess, NoticeSeverity.success)),
@@ -299,6 +334,10 @@ GameReduction reduceGameEvent(
         lastChanceFor: null,
         extraLifePending: false,
         turnMs: event.turnMs,
+        // Fin restaurée après une reconnexion : le journal la contient déjà.
+        gameLog: event.finalEntry == null || s.phase == GamePhase.ended
+            ? null
+            : [...s.gameLog, _withId(event.finalEntry!, newLogId())],
       );
       return GameReduction(next, [
         if (s.phase != GamePhase.ended)
@@ -358,19 +397,21 @@ GameReduction reduceGameEvent(
     case OpponentLeftEvent():
       final base = s.copyWith(opponentLeft: true, rematchRequestedBy: null);
       if (s.phase == GamePhase.selection || s.phase == GamePhase.playing) {
+        // Parti avant le début : ni victoire, ni gain, ni partie comptée.
+        final cancelled = event.cancelled ?? s.phase == GamePhase.selection;
         return GameReduction(
           base.copyWith(
             phase: GamePhase.ended,
-            gameOverReason: GameOverReason.opponentLeft,
-            winnerId: s.myPlayerId,
+            gameOverReason: cancelled ? GameOverReason.cancelled : GameOverReason.opponentLeft,
+            winnerId: cancelled ? null : s.myPlayerId,
+            revealedOpponentCharacterId: event.opponentCharacterId,
+            pendingQuestion: null,
+            awaitingAnswerFor: null,
             lastChanceFor: null,
             extraLifePending: false,
           ),
           [
-            ShowNotice(notice(NoticeKind.opponentLeftGame, NoticeSeverity.error)),
-            // Une victoire par abandon ne compte pas pour la pub / les Éclats
-            // si la partie n'avait pas commencé.
-            if (s.phase == GamePhase.playing)
+            if (!cancelled)
               GameFinished(won: true, reason: GameOverReason.opponentLeft, mode: s.roomMode),
           ],
         );
@@ -415,11 +456,31 @@ GameReduction reduceGameEvent(
   }
 }
 
+GameLogEntry _withId(GameLogEntry e, String id) => switch (e) {
+      QnaEntry() => QnaEntry(
+          id: id,
+          answer: e.answer,
+          askerId: e.askerId,
+          question: e.question,
+          verified: e.verified,
+          attribute: e.attribute,
+          value: e.value,
+        ),
+      GuessEntry() => GuessEntry(
+          id: id,
+          guesserId: e.guesserId,
+          guessedCharacterId: e.guessedCharacterId,
+          correct: e.correct,
+        ),
+      TimeoutEntry() => TimeoutEntry(id: id, playerId: e.playerId),
+    };
+
 /// Nouvelle manche (première partie ou revanche) : écran de sélection.
 GameState startNewRound(GameState s, List<PlayerState> players, List<Character> characters) => s.copyWith(
       phase: GamePhase.selection,
       ratingUpdate: null,
       players: players,
+      opponentName: _opponentName(players, s.myPlayerId),
       characters: characters,
       opponentReady: false,
       opponentConnected: true,
@@ -439,6 +500,13 @@ GameState startNewRound(GameState s, List<PlayerState> players, List<Character> 
       botHintsUsed: 0,
       turnMs: const {},
     );
+
+String? _opponentName(List<PlayerState> players, String? myId) {
+  for (final p in players) {
+    if (p.id != myId) return p.name;
+  }
+  return null;
+}
 
 const Map<RoomPhase, GamePhase> _snapshotPhases = {
   RoomPhase.waiting: GamePhase.lobby,
@@ -471,4 +539,7 @@ GameState applySnapshot(GameState s, RoomSnapshot room, DateTime now) => s.copyW
       lastChanceFor: room.lastChanceFor,
       extraLifePending: room.extraLifePending,
       timer: TurnTimer.fromPayload(room.timer, now),
+      turnMs: room.turnMs,
+      ratingUpdate: room.ratingUpdate,
+      opponentName: room.opponentName ?? _opponentName(room.players, s.myPlayerId),
     );

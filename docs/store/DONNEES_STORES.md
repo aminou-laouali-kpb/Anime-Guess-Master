@@ -47,7 +47,7 @@
 | Infos et performances de l'app › **Diagnostics** | ✅ | ✅ | Obligatoire | Analyse, publicité (AdMob : performances des annonces) | Firebase, AdMob |
 | Appareil ou autres ID › **ID d'appareil ou autres** (identifiant publicitaire, ID d'instance Firebase, ID d'installation) | ✅ | ✅ | Obligatoire (l'identifiant publicitaire peut être réinitialisé/supprimé par l'utilisateur) | Publicité, analyse, prévention des fraudes | AdMob, Firebase, app |
 
-Non collectés : e-mail (sauf liaison de compte Apple/Google en phase 2 — **à ajouter alors**), téléphone, adresse, position précise, contacts, photos/vidéos, fichiers audio, agenda, SMS, santé, navigation web, infos de paiement (gérées par Apple/Google).
+Non collectés : date de naissance et âge (l'écran d'âge reste sur l'appareil), e-mail (sauf liaison de compte Apple/Google en phase 2 — **à ajouter alors**), téléphone, adresse, position précise, contacts, photos/vidéos, fichiers audio, agenda, SMS, santé, navigation web, infos de paiement (gérées par Apple/Google).
 
 Section **Publicités** de la console : « L'app contient des annonces » **Oui**. **Identifiant publicitaire** (Android 13+, permission `AD_ID`) : utilisé pour la publicité et l'analyse — déclarer en conséquence.
 
@@ -94,6 +94,13 @@ Apple distingue : **utilisées pour vous suivre** (« tracking » : croisement a
 | Situation | Comportement attendu |
 |---|---|
 | EEE, Royaume-Uni, Suisse | Formulaire **UMP** (CMP certifiée IAB TCF v2.2) **avant** toute requête publicitaire ; Firebase Analytics en *Consent Mode* (collecte limitée sans consentement) |
-| Moins de 13 ans (écran d'âge) | Accès refusé ; aucune donnée envoyée (ne pas appeler `POST /api/me` avant l'écran d'âge) |
-| 13-14 ans (France : âge du consentement numérique 15 ans) ; < 16 ans selon le pays | Publicité **non personnalisée** (`tagForUnderAgeOfConsent`, pas de demande ATT), questions libres désactivées par défaut (`verifiedOnly: true`) |
-| Partout | Contenu publicitaire classé au plus *T* (Teen) |
+| Moins de 13 ans (écran d'âge) | Accès refusé ; aucune donnée envoyée. **Fait** : ni connexion, ni `POST /api/me`, ni SDK publicitaire avant la réponse, ni aux lancements suivants |
+| 13-15 ans (âge du consentement numérique : 15 ans en France, jusqu'à 16 ailleurs ; l'app applique 16 partout) | Publicité **non personnalisée**, aucune demande ATT, questions libres désactivées par défaut (`verifiedOnly: true`). **Fait** : `gatherConsent(underAgeOfConsent: true)` pour l'UMP et `AgeRestrictedTreatment.teen` pour AdMob, posé avant l'initialisation du SDK |
+| Partout | Contenu publicitaire classé au plus *T* (Teen), *PG* avant 16 ans. **Fait** |
+
+### Ce qui reste sur l'appareil
+
+| Donnée | Où | Déclarée ? |
+|---|---|---|
+| Jeton de profil et jeton de session | Trousseau iOS / stockage chiffré par l'Android Keystore ; préférences ordinaires si le trousseau est en panne. **Exclus de la sauvegarde Android** (illisibles ailleurs) : sur un nouveau téléphone, statistiques et Éclats repartent de zéro tant que la liaison de compte n'existe pas ; les achats se restaurent par le store | Non (stockage local ; le serveur n'en garde que l'empreinte) |
+| Tranche d'âge et mois où elle change (jamais la date de naissance) | Préférences de l'app | Non : jamais envoyée. L'étiquette « mineur » transmise à AdMob en découle, à croiser avec la divulgation AdMob |

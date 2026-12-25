@@ -93,6 +93,7 @@ class CharacterCard extends StatelessWidget {
     this.selected = false,
     this.eliminated = false,
     this.onTap,
+    this.onLongPress,
     this.selectedColor = AppColors.primary,
   });
 
@@ -101,12 +102,14 @@ class CharacterCard extends StatelessWidget {
   final bool selected;
   final bool eliminated;
   final VoidCallback? onTap;
+
+  /// Appui long : voir la fiche sans toucher à la grille.
+  final VoidCallback? onLongPress;
   final Color selectedColor;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final labels = TraitLabels.of(Localizations.localeOf(context).languageCode);
     final borderColor = selected ? selectedColor : AppColors.cardBorder;
 
     Widget portrait = AspectRatio(
@@ -210,7 +213,7 @@ class CharacterCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               portrait,
-              if (!compact) _TraitDetails(character: character, labels: labels, l: l),
+              if (!compact) TraitDetails(character: character),
             ],
           ),
         ),
@@ -225,20 +228,29 @@ class CharacterCard extends StatelessWidget {
       button: true,
       selected: selected || eliminated,
       label: label,
+      onLongPressHint: onLongPress == null ? null : l.characterSheetHint,
       excludeSemantics: true,
-      child: GestureDetector(onTap: onTap, behavior: HitTestBehavior.opaque, child: card),
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: GestureDetector(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        behavior: HitTestBehavior.opaque,
+        child: card,
+      ),
     );
   }
 }
 
-class _TraitDetails extends StatelessWidget {
-  const _TraitDetails({required this.character, required this.labels, required this.l});
+/// Traits du personnage, tels que les questions vérifiées les connaissent.
+class TraitDetails extends StatelessWidget {
+  const TraitDetails({super.key, required this.character});
   final Character character;
-  final TraitLabels labels;
-  final AppLocalizations l;
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final labels = TraitLabels.of(Localizations.localeOf(context).languageCode);
     Widget cell(String title, String value) => Expanded(
           child: Container(
             padding: const EdgeInsets.all(4),
@@ -281,9 +293,11 @@ class _TraitDetails extends StatelessWidget {
             [
               labels.raw(VerifiableAttribute.species, character.species),
               labels.raw(VerifiableAttribute.gender, character.gender),
+              labels.raw(VerifiableAttribute.ageRange, character.ageRange),
               l.roleLine(labels.raw(VerifiableAttribute.role, character.role)),
             ].join(' • '),
-            maxLines: 1,
+            maxLines: 2,
+            textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.mutedForeground),
           ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +22,13 @@ const kReactionLifetime = Duration(milliseconds: 2600);
 /// Au-delà de cette absence en arrière-plan, la connexion est rouverte au
 /// retour même si elle semble ouverte (iOS laisse des sockets « zombies »).
 const kForceReconnectAfterBackground = Duration(seconds: 30);
+
+/// Attente avant de retenter après un refus du serveur (plein, trop de
+/// connexions) : Socket.IO ne réessaie pas dans ce cas.
+Duration refusedRetryDelay(int attempt) => Duration(seconds: min(60, 5 << min(attempt, 4)));
+
+/// Sans accusé de `leave_room` au bout de ce délai, on n'écarte plus rien.
+const kLeaveAckTimeout = Duration(seconds: 5);
 
 /// Issue d'une vidéo regardée pendant une partie contre l'ordinateur.
 enum BotRewardResult { granted, noVideo, failed }
@@ -46,6 +54,20 @@ class GameController extends Notifier<GameState> {
   Completer<BotRewardStatus>? _botRewardAnswer;
   bool _botRewardBusy = false;
 
+  /// Demande d'entrée (file, salle, ordinateur) faite avant `state_sync` :
+  /// envoyée juste après, une seule fois.
+  ClientEvent? _pendingEntry;
+
+  /// Partie quittée sans connexion : à quitter aussi côté serveur au retour.
+  bool _leftOffline = false;
+
+  /// `leave_room` envoyés sans accusé : les événements de salle reçus d'ici là
+  /// concernent l'ancienne partie.
+  int _unackedLeaves = 0;
+  Timer? _leaveTimer;
+  Timer? _retryTimer;
+  int _refusals = 0;
+
   /// Attente entre deux demandes tant qu'AdMob n'a pas confirmé la vidéo.
   Duration botRewardRetryDelay = const Duration(milliseconds: 2500);
   static const _botRewardAttempts = 12;
@@ -66,6 +88,8 @@ class GameController extends Notifier<GameState> {
     _sub = _socket.events.listen(_onEvent);
     ref.onDispose(() {
       _sub?.cancel();
+      _leaveTimer?.cancel();
+      _retryTimer?.cancel();
       for (final t in _reactionTimers.values) {
         t.cancel();
       }
@@ -95,8 +119,38 @@ class GameController extends Notifier<GameState> {
   // ── Événements serveur ───────────────────────────────────────────────────
 
   void _onEvent(ServerEvent event) {
+    if (_unackedLeaves > 0 && _isRoomEvent(event)) return;
     final previous = state;
     final now = _now();
+    switch (event) {
+      case LeaveAcknowledgedEvent():
+        if (_unackedLeaves > 0 && --_unackedLeaves == 0) _leaveTimer?.cancel();
+        return;
+      case ConnectedEvent():
+        _refusals = 0;
+        _retryTimer?.cancel();
+      case DisconnectedEvent():
+        _forgetLeaves();
+      case ConnectErrorEvent(refused: true, appOutdated: false):
+        _retryLater();
+      case StateSyncEvent(:final room):
+        _forgetLeaves();
+        final entry = _pendingEntry;
+        final left = _leftOffline;
+        _pendingEntry = null;
+        _leftOffline = false;
+        // Une partie en cours, pas quittée, passe avant la demande.
+        final ongoing = !left && (room?.phase == RoomPhase.selection || room?.phase == RoomPhase.playing);
+        if ((entry != null && !ongoing) || (left && room != null)) {
+          state = state.copyWith(synced: true);
+          _track(previous, event, now);
+          // Le serveur quitte lui-même l'ancienne salle quand on en demande une autre.
+          entry == null ? _sendLeave() : _socket.send(entry);
+          return;
+        }
+      default:
+        break;
+    }
     final result = reduceGameEvent(
       previous,
       event,
@@ -108,6 +162,63 @@ class GameController extends Notifier<GameState> {
     _track(previous, event, now);
     for (final effect in result.effects) {
       _run(effect, previous, now);
+    }
+  }
+
+  /// Événements qui ne valent que pour la salle ou la file en cours.
+  static bool _isRoomEvent(ServerEvent e) => switch (e) {
+        InQueueEvent() ||
+        RoomCreatedEvent() ||
+        RoomJoinedEvent() ||
+        RematchStartedEvent() ||
+        OpponentReadyEvent() ||
+        GameStartEvent() ||
+        QuestionAskedEvent() ||
+        AwaitingAnswerEvent() ||
+        QuestionAnsweredEvent() ||
+        WrongGuessEvent() ||
+        GameOverEvent() ||
+        LastChanceEvent() ||
+        ExtraLifeOfferEvent() ||
+        BotRewardEvent() ||
+        OpponentLeftEvent() ||
+        TimerEvent() ||
+        ReactionEvent() ||
+        CharacterAssignedEvent() ||
+        TurnTimeoutEvent() ||
+        OpponentDisconnectedEvent() ||
+        OpponentReconnectedEvent() ||
+        RematchRequestedEvent() ||
+        ServerErrorEvent() =>
+          true,
+        _ => false,
+      };
+
+  void _sendLeave() {
+    _unackedLeaves++;
+    _leaveTimer?.cancel();
+    _leaveTimer = Timer(kLeaveAckTimeout, _forgetLeaves);
+    _socket.send(const LeaveRoom());
+  }
+
+  void _forgetLeaves() {
+    _unackedLeaves = 0;
+    _leaveTimer?.cancel();
+  }
+
+  void _retryLater() {
+    final base = refusedRetryDelay(_refusals++);
+    _retryTimer?.cancel();
+    // Un peu de hasard : tous les joueurs refusés ne reviennent pas ensemble.
+    _retryTimer = Timer(base + Duration(milliseconds: Random().nextInt(base.inMilliseconds ~/ 5)), _socket.connect);
+  }
+
+  /// Entre dans la file ou une salle, dès que le serveur a dit où on en est.
+  void _enter(ClientEvent request) {
+    if (state.synced) {
+      _socket.send(request);
+    } else {
+      _pendingEntry = request;
     }
   }
 
@@ -215,21 +326,21 @@ class GameController extends Notifier<GameState> {
     state = state.resetGame().copyWith(phase: GamePhase.queue);
     _queueJoinedAt = _now();
     _analytics.logEvent(AnalyticsEvents.queueJoin, {'mode': 'quick'});
-    _socket.send(JoinLobby(state.myName));
+    _enter(JoinLobby(state.myName));
   }
 
-  void joinRoom(String code) {
+  void joinRoom(String code, {String via = 'code'}) {
     if (state.myName.isEmpty) return;
     state = state.resetGame();
-    _analytics.logEvent(AnalyticsEvents.roomJoin, {'theme': null, 'via': 'code'});
-    _socket.send(JoinRoom(code.trim().toUpperCase(), state.myName));
+    _analytics.logEvent(AnalyticsEvents.roomJoin, {'theme': null, 'via': via});
+    _enter(JoinRoom(code.trim().toUpperCase(), state.myName));
   }
 
   void createPrivateRoom() {
     if (state.myName.isEmpty) return;
     state = state.resetGame().copyWith(phase: GamePhase.lobby);
     _analytics.logEvent(AnalyticsEvents.roomCreate, {'theme': null});
-    _socket.send(CreateRoom(state.myName));
+    _enter(CreateRoom(state.myName));
   }
 
   void playVsBot(BotLevel level) {
@@ -238,7 +349,7 @@ class GameController extends Notifier<GameState> {
     _botLevel = level;
     state = state.resetGame();
     final canContinue = ref.read(monetizationControllerProvider.notifier).botRewardAvailable(BotRewardKind.extraLife);
-    _socket.send(PlayVsBot(state.myName, level, extraLife: canContinue));
+    _enter(PlayVsBot(state.myName, level, extraLife: canContinue));
   }
 
   // ── Vidéos contre l'ordinateur ───────────────────────────────────────────
@@ -341,7 +452,13 @@ class GameController extends Notifier<GameState> {
   /// Quitte la partie ou la file et revient à l'accueil.
   void leaveGame() {
     _leaveQueueAnalytics(fallbackBot: false);
-    _socket.send(const LeaveRoom());
+    if (state.synced) {
+      _sendLeave();
+    } else if (_pendingEntry != null) {
+      _pendingEntry = null; // jamais partie : rien à quitter
+    } else {
+      _leftOffline = true;
+    }
     state = state.resetGame().copyWith(phase: GamePhase.home);
   }
 
@@ -375,7 +492,9 @@ class GameController extends Notifier<GameState> {
   /// Retour au premier plan : reprend la connexion (le jeton de session rend
   /// sa place au joueur ; le serveur la garde 45 s).
   void onAppResumed({required Duration away}) {
-    if (state.connectionReplaced || state.appOutdatedMessage != null) return;
+    final closed = state.closedReason;
+    if (closed != null && closed != SessionCloseReason.idle) return;
+    if (state.appOutdatedMessage != null) return;
     if (!_socket.isConnected) {
       _socket.connect();
     } else if (away >= kForceReconnectAfterBackground) {
@@ -389,9 +508,10 @@ class GameController extends Notifier<GameState> {
     _socket.reconnect();
   }
 
-  /// « Reprendre ici » après qu'un autre appareil a pris la session.
+  /// Bouton de reprise après une fermeture volontaire (« Reprendre ici » si un
+  /// autre appareil a pris la session).
   void resumeHere() {
-    state = state.copyWith(connectionReplaced: false);
+    state = state.copyWith(closedReason: null, closedMessage: null);
     _socket.reconnect();
   }
 }

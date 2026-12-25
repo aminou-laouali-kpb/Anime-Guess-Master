@@ -37,7 +37,9 @@ Future<(TestHarness, ProviderContainer, FakeServer)> connected() async {
 }
 
 void startBotGame(TestHarness h, ProviderContainer c) {
-  c.read(gameControllerProvider.notifier).playVsBot(BotLevel.easy);
+  final game = c.read(gameControllerProvider.notifier);
+  h.socket.open();
+  game.playVsBot(BotLevel.easy);
   h.socket.receive('room_joined', {'code': 'R1', ..._players, 'characters': boardJson(), 'mode': 'bot'});
   h.socket.receive('game_start', {'currentTurnPlayerId': 'me', ..._players});
 }

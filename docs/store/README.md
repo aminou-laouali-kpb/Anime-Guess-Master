@@ -14,7 +14,7 @@ Côté serveur, le contrat pour l'app est dans [`../mobile/SERVER_CHANGES.md`](.
 
 ## Décisions humaines nécessaires avant soumission
 
-1. **Casting original livré** et chargement des portraits externes coupé (BLOQUANT, `CHECKLIST_SOUMISSION.md` A).
+1. **Relecture du casting original** (livré ; `CHECKLIST_SOUMISSION.md` A).
 2. **Comptes développeur** (déjà ouverts) : vérifier qu'ils sont au nom du titulaire des droits ; nom « AnimeWho » vérifié (recherche gratuite ; dépôt financé par les premiers revenus) ; identifiant `com.animewho.app` confirmé.
 3. **Relecture juridique** (sans juriste payant au départ : ressources CNIL et consultations gratuites, BUSINESS_PLAN §6.3) de la politique de confidentialité et des CGU (durées de conservation, médiateur de la consommation, sort des Éclats en cas d'arrêt du service).
 4. **Qui modère** les signalements et sous quel délai (24 h annoncées).

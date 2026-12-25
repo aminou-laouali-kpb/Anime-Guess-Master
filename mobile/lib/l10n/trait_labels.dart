@@ -6,15 +6,17 @@ import 'app_localizations.dart';
 ///
 /// Ces tables ne contiennent que des mots génériques (couleurs, espèces…),
 /// aucun nom d'œuvre : la valeur du trait « univers » vient du serveur.
-/// Pour ajouter l'anglais : une table `_en` et la sélection dans [TraitLabels.of].
+/// Une langue = une table et sa sélection dans [TraitLabels.of] (français par défaut).
 class TraitLabels {
-  const TraitLabels._(this._tables, this._agePhrases, this._alignmentPhrases);
+  const TraitLabels._(this._tables, this._bald, this._agePhrases, this._alignmentPhrases);
 
   final Map<VerifiableAttribute, Map<String, String>> _tables;
+  final String _bald;
   final Map<String, String> _agePhrases;
   final Map<String, String> _alignmentPhrases;
 
   static TraitLabels of(String languageCode) => switch (languageCode) {
+        'en' => en,
         _ => fr,
       };
 
@@ -49,14 +51,49 @@ class TraitLabels {
       VerifiableAttribute.role: {'main': 'principal', 'secondary': 'secondaire'},
       VerifiableAttribute.ageRange: {'child': 'enfant', 'teen': 'ado', 'adult': 'adulte', 'elder': 'personne âgée'},
     },
+    'chauve',
     {'child': 'un enfant', 'teen': 'un ado', 'adult': 'un adulte', 'elder': 'une personne âgée'},
     {'hero': 'un héros', 'villain': 'un méchant', 'antihero': 'un anti-héros', 'neutral': 'neutre'},
+  );
+
+  static const en = TraitLabels._(
+    {
+      VerifiableAttribute.hairColor: {
+        'black': 'black', 'blonde': 'blonde', 'none': 'none', 'brown': 'brown', 'red': 'red',
+        'green': 'green', 'orange': 'orange', 'pink': 'pink', 'silver': 'silver',
+        'dark blue': 'dark blue', 'yellow': 'yellow', 'white and red': 'white and red',
+        'pale white': 'pale white', 'white': 'white', 'dark green': 'dark green',
+        'blue': 'blue', 'light green': 'light green', 'purple': 'purple',
+      },
+      VerifiableAttribute.eyeColor: {
+        'blue': 'blue', 'red': 'red', 'dark': 'dark', 'gray': 'grey', 'black': 'black',
+        'brown': 'brown', 'green': 'green', 'yellow': 'yellow', 'violet': 'purple', 'purple': 'purple',
+        'gold': 'golden', 'golden': 'golden', 'amber': 'amber', 'pale green': 'pale green',
+        'white': 'white', 'teal': 'teal', 'dark red': 'dark red', 'pink': 'pink',
+        'heterochromia': 'mismatched',
+      },
+      VerifiableAttribute.species: {
+        'human': 'human', 'demon': 'demon', 'alien': 'alien',
+        'android': 'android', 'immortal': 'immortal',
+        'half-elf': 'half-elf', 'devil': 'devil', 'ghoul': 'ghoul', 'elf': 'elf',
+        'yokai': 'yokai', 'spirit': 'spirit', 'beastkin': 'beastkin', 'merfolk': 'merfolk', 'robot': 'robot', 'cyborg': 'cyborg',
+      },
+      VerifiableAttribute.gender: {'male': 'man', 'female': 'woman'},
+      VerifiableAttribute.alignment: {
+        'hero': 'hero', 'villain': 'villain', 'antihero': 'antihero', 'neutral': 'neutral',
+      },
+      VerifiableAttribute.role: {'main': 'main', 'secondary': 'secondary'},
+      VerifiableAttribute.ageRange: {'child': 'child', 'teen': 'teenager', 'adult': 'adult', 'elder': 'elderly'},
+    },
+    'bald',
+    {'child': 'a child', 'teen': 'a teenager', 'adult': 'an adult', 'elder': 'elderly'},
+    {'hero': 'a hero', 'villain': 'a villain', 'antihero': 'an antihero', 'neutral': 'neutral'},
   );
 
   /// Libellé de la valeur (boutons de réponse, fiche du personnage).
   String value(VerifiableAttribute attribute, String raw) {
     if (attribute == VerifiableAttribute.universe) return raw;
-    if (attribute == VerifiableAttribute.hairColor && raw.toLowerCase() == 'none') return 'chauve';
+    if (attribute == VerifiableAttribute.hairColor && raw.toLowerCase() == 'none') return _bald;
     return _tables[attribute]?[raw.toLowerCase()] ?? raw;
   }
 

@@ -93,15 +93,15 @@ sealed class ServerEvent {
       case 'game_over':
         // null = égalité (les deux joueurs ont trouvé, sans départage possible).
         final winnerId = m['winnerId'] as String?;
-        final turnMs = m['turnMs'];
         return GameOverEvent(
           winnerId: winnerId,
           reason: GameOverReason.fromWire(m['reason']) ??
               (winnerId == null ? GameOverReason.draw : GameOverReason.correctGuess),
           opponentCharacterId: m['opponentCharacterId'] as String?,
-          turnMs: turnMs is Map
-              ? {for (final e in turnMs.entries) if (e.value is num) '${e.key}': (e.value as num).toInt()}
-              : const {},
+          turnMs: parseTurnMs(m['turnMs']),
+          finalEntry: m['finalEntry'] is Map
+              ? GameLogEntry.fromJson(Map<String, dynamic>.from(m['finalEntry'] as Map), '')
+              : null,
         );
       case 'last_chance':
         return LastChanceEvent(playerId: _str(m, 'playerId'));
@@ -124,7 +124,14 @@ sealed class ServerEvent {
           lives: (m['lives'] as num?)?.toInt(),
         );
       case 'opponent_left':
-        return const OpponentLeftEvent();
+        return OpponentLeftEvent(
+          cancelled: m['cancelled'] as bool?,
+          opponentCharacterId: m['opponentCharacterId'] as String?,
+        );
+      case 'session_closed':
+        final reason = SessionCloseReason.fromWire(m['reason']);
+        if (reason == null) throw const FormatException('session_closed invalide');
+        return SessionClosedEvent(reason: reason, message: m['message'] as String? ?? '');
       case 'timer':
         return TimerEvent(TimerPayload.fromJson(m));
       case 'reaction':
@@ -171,7 +178,7 @@ class DisconnectedEvent extends ServerEvent {
 }
 
 class ConnectErrorEvent extends ServerEvent {
-  const ConnectErrorEvent(this.message, {this.userMessage, this.minVersion});
+  const ConnectErrorEvent(this.message, {this.userMessage, this.minVersion, this.refused = false});
 
   /// `too_many_connections`, `server_full`, `app_outdated` ou un message technique.
   final String message;
@@ -182,7 +189,24 @@ class ConnectErrorEvent extends ServerEvent {
   /// Pour `app_outdated` : version minimale exigée.
   final String? minVersion;
 
+  /// Refus du serveur (et non panne réseau) : Socket.IO ne réessaie pas tout seul.
+  final bool refused;
+
   bool get appOutdated => message == 'app_outdated';
+}
+
+/// Le serveur va fermer cette connexion volontairement.
+class SessionClosedEvent extends ServerEvent {
+  const SessionClosedEvent({required this.reason, required this.message});
+  final SessionCloseReason reason;
+
+  /// Texte déjà rédigé en français.
+  final String message;
+}
+
+/// Accusé de `leave_room` : tout ce qui a été reçu avant est périmé.
+class LeaveAcknowledgedEvent extends ServerEvent {
+  const LeaveAcknowledgedEvent();
 }
 
 // ── Événements du jeu ───────────────────────────────────────────────────────
@@ -290,7 +314,11 @@ class GameOverEvent extends ServerEvent {
     required this.reason,
     required this.opponentCharacterId,
     this.turnMs = const {},
+    this.finalEntry,
   });
+
+  /// Le pronostic ou le chrono qui a mis fin à la partie (id à donner).
+  final GameLogEntry? finalEntry;
 
   /// null = égalité.
   final String? winnerId;
@@ -332,7 +360,13 @@ class BotRewardEvent extends ServerEvent {
 }
 
 class OpponentLeftEvent extends ServerEvent {
-  const OpponentLeftEvent();
+  const OpponentLeftEvent({this.cancelled, this.opponentCharacterId});
+
+  /// Parti avant le début : partie annulée, pas gagnée.
+  final bool? cancelled;
+
+  /// Son personnage, si la partie avait commencé.
+  final String? opponentCharacterId;
 }
 
 class TimerEvent extends ServerEvent {

@@ -64,15 +64,17 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
     final reason = game.gameOverReason;
     final isDisconnect = reason == GameOverReason.opponentLeft;
     final isDraw = game.isDraw;
+    final isCancelled = game.isCancelled;
+    final opponentName = game.opponentDisplayName;
     final myTime = game.turnMs[game.myPlayerId];
     final theirTime = game.turnMs[game.opponent?.id];
     final showTimes = (isDraw || reason == GameOverReason.tiebreakTime) && myTime != null && theirTime != null;
     final opponentCharacter = game.revealedOpponentCharacter;
     final hasFreeAnswersFromOpponent =
         game.gameLog.whereType<QnaEntry>().any((e) => !e.verified && e.askerId == game.myPlayerId);
-    final accent = isDraw
-        ? AppColors.warning
-        : isWinner ? AppColors.success : AppColors.destructive;
+    final accent = isCancelled
+        ? AppColors.mutedForeground
+        : isDraw ? AppColors.warning : isWinner ? AppColors.success : AppColors.destructive;
 
     final canDouble = reward != null &&
         reward.amount > 0 &&
@@ -90,6 +92,7 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
       GameOverReason.draw => l.drawSubtitle,
       GameOverReason.tiebreakLives => isWinner ? l.tiebreakLivesWin : l.tiebreakLivesLoss,
       GameOverReason.tiebreakTime => isWinner ? l.tiebreakTimeWin : l.tiebreakTimeLoss,
+      GameOverReason.cancelled => l.cancelledSubtitle,
       null => '',
     };
 
@@ -115,19 +118,19 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     // Signaler / bloquer reste possible tant qu'on est dans la salle.
-                    if (!game.vsBot && game.opponent != null)
+                    if (!game.vsBot && opponentName != null)
                       Align(
                         alignment: Alignment.centerRight,
-                        child: OpponentMenuButton(opponentName: game.opponent!.name),
+                        child: OpponentMenuButton(opponentName: opponentName),
                       ),
                     Center(
                       child: Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: 0.2)),
                         child: Icon(
-                          isDraw
-                              ? Icons.handshake_outlined
-                              : (isWinner ? Icons.emoji_events : Icons.sentiment_dissatisfied),
+                          isCancelled
+                              ? Icons.event_busy
+                              : isDraw ? Icons.handshake_outlined : (isWinner ? Icons.emoji_events : Icons.sentiment_dissatisfied),
                           size: 56,
                           color: accent,
                         ),
@@ -135,11 +138,11 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      (isDraw ? l.draw : isDisconnect ? l.victoryByForfeit : (isWinner ? l.victory : l.defeat)).toUpperCase(),
+                      (isCancelled ? l.cancelledTitle : isDraw ? l.draw : isDisconnect ? l.victoryByForfeit : (isWinner ? l.victory : l.defeat)).toUpperCase(),
                       key: const Key('result-title'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: isDisconnect ? 34 : 48,
+                        fontSize: isDisconnect || isCancelled ? 34 : 48,
                         fontWeight: FontWeight.w900,
                         fontStyle: isWinner ? FontStyle.italic : FontStyle.normal,
                         color: accent,
@@ -199,7 +202,7 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                         ),
                       ),
                     ],
-                    if (!isDisconnect && opponentCharacter != null) ...[
+                    if (opponentCharacter != null) ...[
                       const SizedBox(height: 20),
                       SectionLabel(l.theirSecret, textAlign: TextAlign.center),
                       const SizedBox(height: 10),
@@ -210,19 +213,19 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                         ),
                       ),
                     ],
-                    if (!game.opponentLeft && !isDisconnect) ...[
+                    if (!game.opponentLeft && !isDisconnect && !isCancelled) ...[
                       const SizedBox(height: 16),
                       const ReactionRow(showMute: false),
                     ],
                     const SizedBox(height: 16),
-                    if (game.opponentLeft && !isDisconnect)
+                    if (game.opponentLeft && !isDisconnect && !isCancelled)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(l.opponentQuit.toUpperCase(),
                             textAlign: TextAlign.center,
                             style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.mutedForeground)),
                       ),
-                    if (!isDisconnect && !game.opponentLeft) ...[
+                    if (!isDisconnect && !isCancelled && !game.opponentLeft) ...[
                       if (game.rematchRequestedBy == game.myPlayerId)
                         FilledButton(onPressed: null, child: Text(l.waitingOpponent))
                       else if (game.rematchRequestedBy != null)
@@ -265,7 +268,7 @@ class _EndedScreenState extends ConsumerState<EndedScreen> {
                           child: LogEntryView(
                             entry: entry,
                             myPlayerId: game.myPlayerId,
-                            opponentName: game.opponent?.name,
+                            opponentName: opponentName,
                             characters: game.characters,
                           ),
                         ),

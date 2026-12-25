@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/game_controller.dart';
+import '../../application/providers.dart';
 import '../../domain/game/game_state.dart';
+import '../../domain/invite.dart';
 import '../../domain/models/protocol_models.dart';
 import '../../domain/monetization/ad_policy.dart';
 import '../../l10n/app_localizations.dart';
@@ -55,6 +57,22 @@ class _QueueLobbyScreenState extends ConsumerState<QueueLobbyScreen> {
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) setState(() => _copied = false);
     });
+  }
+
+  Future<void> _share(BuildContext button, String code) async {
+    final l = AppLocalizations.of(context);
+    final link = inviteLink(ref.read(appConfigProvider).webUrl, code);
+    final box = button.findRenderObject();
+    ref.read(gameControllerProvider.notifier).logInviteShare('share_sheet');
+    try {
+      await ref.read(shareTextProvider)(
+        [l.shareInviteText(code), ?link].join('\n'),
+        origin: box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null,
+      );
+    } catch (_) {
+      // Pas de feuille de partage : le code reste à copier.
+      await _copy(code);
+    }
   }
 
   @override
@@ -152,6 +170,16 @@ class _QueueLobbyScreenState extends ConsumerState<QueueLobbyScreen> {
                         ),
                         const SizedBox(height: 8),
                         SectionLabel(l.lobbyCodeLabel),
+                        const SizedBox(height: 20),
+                        Builder(
+                          builder: (button) => FilledButton.icon(
+                            key: const Key('share-invite'),
+                            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                            onPressed: () => _share(button, code),
+                            icon: const Icon(Icons.share_outlined),
+                            label: Text(l.shareInvite),
+                          ),
+                        ),
                       ],
                     ]),
                   ),

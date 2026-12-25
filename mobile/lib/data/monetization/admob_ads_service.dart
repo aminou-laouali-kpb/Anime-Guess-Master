@@ -74,14 +74,22 @@ class AdMobAdsService implements AdsService {
   }
 
   @override
-  Future<void> initialize() async {
+  Future<void> initialize({bool underAgeOfConsent = false}) async {
     if (_initialized) return;
     _initialized = true;
-    await MobileAds.instance.initialize();
+    // Avant l'initialisation : vaut dès la première requête.
     await MobileAds.instance.updateRequestConfiguration(
-      // Contenu publicitaire « Teen » (MONETISATION_SPEC §4).
-      RequestConfiguration(maxAdContentRating: MaxAdContentRating.t),
+      RequestConfiguration(
+        // Contenu publicitaire « Teen » (MONETISATION_SPEC §4), « PG » avant 16 ans.
+        maxAdContentRating: underAgeOfConsent ? MaxAdContentRating.pg : MaxAdContentRating.t,
+        // Remplace les anciens marqueurs « sous l'âge du consentement » et
+        // « destiné aux enfants ». Jamais `child` : les moins de 13 ans sont
+        // refusés à l'écran d'âge.
+        ageRestrictedTreatment:
+            underAgeOfConsent ? AgeRestrictedTreatment.teen : AgeRestrictedTreatment.unspecified,
+      ),
     );
+    await MobileAds.instance.initialize();
   }
 
   @override

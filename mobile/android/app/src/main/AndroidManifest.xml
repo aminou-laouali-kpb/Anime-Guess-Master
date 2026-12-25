@@ -7,7 +7,9 @@
     <application
         android:label="AnimeWho"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -28,6 +30,25 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Invitations, lues par le plugin app_links (et non par le routeur de Flutter). -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false"/>
+            <!-- animewho://p/ABC234 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="animewho" android:host="p"/>
+            </intent-filter>
+            <!-- https://<site>/?code=ABC234 : App Link, vérifié par Android grâce à
+                 https://<site>/.well-known/assetlinks.json (docs/mobile/LIENS_INVITATION.md). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="${inviteHost}" android:path="/"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

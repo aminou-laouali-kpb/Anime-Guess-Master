@@ -378,7 +378,6 @@
     }
   },
   "noticeOpponentReconnected": "Ton adversaire est de retour !",
-  "noticeOpponentLeftGame": "Ton adversaire a quitté la partie.",
   "noticeOpponentLeftRoom": "Ton adversaire a quitté la salle.",
   "noticeOpponentWantsRematch": "Ton adversaire veut une revanche !",
   "reactionThumbsUp": "Pouce levé",
@@ -666,5 +665,52 @@
   "extraLifeTitle": "Plus de vies !",
   "extraLifeBody": "Regarde une courte vidéo pour gagner une vie et continuer la partie.",
   "extraLifeContinue": "▶ Continuer avec une vie",
-  "extraLifeDecline": "Terminer la partie"
+  "extraLifeDecline": "Terminer la partie",
+  "cancelledTitle": "Partie annulée",
+  "cancelledSubtitle": "Ton adversaire est parti avant le début : rien n’est compté.",
+  "logFound": "Trouvé !",
+  "eliminateCount": "{count, plural, =1{Écarter 1 personnage} other{Écarter {count} personnages}}",
+  "@eliminateCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "opponentAsked": "L’adversaire a demandé : « {question} » {answer}",
+  "@opponentAsked": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      },
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "characterSheetHint": "Voir sa fiche",
+  "ageTitle": "Ta date de naissance",
+  "ageBody": "Indique le mois et l’année. Cette information reste sur ton appareil.",
+  "ageMonth": "Mois",
+  "ageYear": "Année",
+  "ageRefusedTitle": "AnimeWho n’est pas disponible pour toi",
+  "ageRefusedBody": "Tu ne peux pas utiliser cette app pour le moment. Aucune information n’a été envoyée.",
+  "shareInvite": "Partager l’invitation",
+  "shareInviteText": "Viens me défier sur AnimeWho ! Code de la partie : {code}",
+  "@shareInviteText": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "updateApp": "Mettre à jour",
+  "updateFailed": "Impossible d’ouvrir le store. Cherche « AnimeWho » dans l’app du store.",
+  "connecting": "Connexion au serveur…",
+  "connectionRefused": "Serveur très demandé : nouvel essai automatique…",
+  "idleTitle": "Tu es toujours là ?",
+  "idleBody": "La connexion a été mise en pause après un moment sans activité.",
+  "closedTitle": "Connexion fermée",
+  "closedBody": "Le serveur a fermé la connexion.",
+  "reconnect": "Se reconnecter"
 }

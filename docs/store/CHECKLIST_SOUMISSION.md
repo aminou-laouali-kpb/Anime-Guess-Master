@@ -4,8 +4,9 @@
 
 ## A. Contenu et propriété intellectuelle — BLOQUANT (Apple 5.2, Google « Propriété intellectuelle »)
 
-- ☐ **Casting 100 % original** livré (BUSINESS_PLAN §6.3) : `artifacts/api-server/src/data/characters.json` remplacé par les personnages originaux ; la valeur du trait « anime » devient l'univers original. Aucun nom, visuel, tenue ou accessoire signature de personnage existant (grille anti-ressemblance remplie pour chaque portrait).
-- ☐ **Plus aucun portrait chargé depuis un service tiers** : `character-images.ts` désactivé ; images embarquées dans l'app ou servies par notre CDN.
+- ✅ **Casting 100 % original** livré : 72 personnages, 10 univers (`artifacts/api-server/src/data/originals.json`), utilisés dans toute salle avec un joueur de l'app ; le trait « anime » porte l'univers original. `CHARACTER_CAST=originals` l'impose aussi au site.
+- ☐ Relecture humaine du casting : aucun nom, visuel, tenue ou accessoire signature de personnage existant (grille anti-ressemblance remplie pour chaque portrait).
+- ✅ **Aucun portrait chargé depuis un service tiers dans l'app** : images servies par notre serveur (`/api/portraits/`). Le site garde les personnages célèbres entre navigateurs, avec leurs images externes (hors app).
 - ☐ Portraits **générés par le code du propriétaire** (BUSINESS_PLAN §6.3, révision du 27/11/2026 : pas d'illustrateur) : grille anti-ressemblance remplie pour chaque portrait ; historique Git du générateur et des données conservé (preuve d'originalité et d'antériorité). Si des illustrations commandées sont ajoutées plus tard : contrat de cession écrit avec chaque illustrateur.
 - ☐ Nom « AnimeWho » : recherche d'antériorité faite et dépôt engagé (INPI/EUIPO, classes 9, 28, 41). Sinon, renommer **avant** la première soumission (le nom d'app est réservé dans App Store Connect).
 - ☐ Aucune marque, œuvre ou jeu tiers dans : nom, sous-titre, mots-clés, descriptions, captures, vidéo, icône, notes de version, textes in-app, noms des cosmétiques (Apple 2.3.7, 4.1, 5.2.1 ; Google « Métadonnées »).
@@ -25,8 +26,10 @@
 ## C. Signature et build
 
 - ☐ **iOS** : identifiant d'app `com.animewho.app` **[Hypothèse — définitif après 1re soumission]**, capacités *In-App Purchase* (et *Sign in with Apple* en phase 2) ; certificat de distribution et profil gérés par Xcode (*automatic signing*) ou par une **clé API App Store Connect** pour la CI (fastlane / Codemagic) ; clé stockée dans les secrets de la CI, jamais dans le dépôt.
-- ☐ **Android** : clé d'**upload** générée (`keytool`), stockée dans un coffre (gestionnaire de mots de passe de la société) **et** sauvegardée hors ligne ; **Play App Signing** activé (Google garde la clé de signature de l'app) ; `key.properties` et `*.jks` dans `.gitignore`.
+- ☐ **Android** : clé d'**upload** générée (`keytool`), stockée dans un coffre (gestionnaire de mots de passe de la société) **et** sauvegardée hors ligne ; **Play App Signing** activé (Google garde la clé de signature de l'app). L'app lit `android/key.properties` et refuse de produire un `.aab` sans elle ; `key.properties`, `*.jks`, `*.keystore` sont ignorés par Git ✅ (`mobile/README.md` « Signature Android »).
 - ☐ Versions : `version: 1.0.0+1` dans `pubspec.yaml` ; le numéro de build augmente à chaque envoi. Régler **`MIN_MOBILE_VERSION`** côté serveur seulement quand une version doit être forcée.
+- ✅ Icônes (adaptative et monochrome sur Android) et écran de lancement sombres, produits par `mobile/tool/generate_icons.py`. ☐ À regarder sur de vrais téléphones.
+- ☐ APK d'essai : onglet *Actions* de GitHub › *Mobile (Flutter)* › *Run workflow*, puis fichier `animewho-debug-apk`.
 - ☐ SDK cibles exigés à la date d'envoi : Android **targetSdk** au niveau requis par Google (API 35 obligatoire depuis le 31/08/2025 ; vérifier l'exigence 2026) ; iOS compilé avec le **SDK exigé par Apple** (iOS 26 SDK / Xcode 26 depuis avril 2026, à vérifier).
 - ☐ Obfuscation Dart (`--obfuscate --split-debug-info`) et symboles envoyés à Crashlytics.
 - ☐ Permissions Android minimales : `INTERNET`, `com.google.android.gms.permission.AD_ID` (pub) ; **aucune** permission de localisation, contacts, stockage.
@@ -39,7 +42,7 @@
 3. ☐ **URL de suppression** (Google, obligatoire dans *Sécurité des données*) : page web expliquant la suppression dans l'app **et** permettant de la demander sans l'app (formulaire avec l'identifiant de joueur visible dans Réglages › À propos → l'opérateur appelle la fonction serveur `deleteAccount(playerId)`, même effet que `DELETE /api/me` ; **[outil d'administration à prévoir]**).
 4. ☐ Politique de confidentialité publiée (`POLITIQUE_CONFIDENTIALITE.md`), liée dans l'app et les fiches.
 5. ☐ Formulaires **Sécurité des données** (Google) et **Confidentialité de l'app** (Apple) remplis d'après `DONNEES_STORES.md`, **après** l'intégration finale des SDK.
-6. ☐ Écran d'**âge** au premier lancement (< 13 ans : accès refusé ; règles mineurs : pub non personnalisée, `verifiedOnly`).
+6. ✅ Écran d'**âge** au premier lancement, avant toute connexion (< 13 ans : accès refusé, rien n'est envoyé ; < 16 ans : pub non personnalisée, pas d'ATT, `verifiedOnly`).
 7. ☐ Consentement **UMP** (UE/Royaume-Uni/Suisse) avant toute pub ; **ATT** après la 2e partie avec écran explicatif (Apple 5.1.2 : aucune incitation, aucune fonction conditionnée au « oui ») ; lien « Gérer mes choix publicitaires » dans les Réglages (re-affiche le formulaire UMP).
 
 ## E. Contenu généré par les utilisateurs — BLOQUANT (Apple 1.2, Google « Contenus générés par les utilisateurs »)
@@ -51,7 +54,7 @@ Les **questions libres** et les **pseudonymes** sont du contenu généré par le
 - ☐ **Bloquer** : bouton « Bloquer ce joueur » → `block_player` ✅ ; liste des bloqués stockée par l'app et renvoyée dans le handshake ; écran « Joueurs bloqués » avec déblocage.
 - ☐ **Coordonnées publiées** pour signaler un contenu (support@ / moderation@ dans l'app et sur la fiche) et **engagement de traitement** (24 h annoncées dans les CGU) : désigner qui lit `reports` et les journaux, et à quelle fréquence.
 - ☐ CGU acceptées au premier lancement avec la règle « tolérance zéro » pour les contenus répréhensibles (Apple 1.2 l'attend explicitement).
-- ☐ Option **« Questions vérifiées uniquement »** dans les Réglages (`set_verified_only`), activée par défaut sous 16 ans.
+- ☐ Option **« Questions vérifiées uniquement »** dans les Réglages (`set_verified_only`), activée par défaut sous 16 ans ✅.
 - ☐ Notes pour la revue Apple : décrire le filtre, le signalement, le blocage et le mode « questions vérifiées », et où les trouver dans l'app.
 
 ## F. Achats intégrés et publicité
@@ -69,17 +72,20 @@ Les **questions libres** et les **pseudonymes** sont du contenu généré par le
 - ☐ Captures réelles avec personnages originaux, sans pub visible.
 - ☐ **Notes de revue Apple** (*App Review Information*) : pas de connexion nécessaire ; comment tester une partie seul (mode « Contre l'ordinateur », ou deux appareils avec une partie privée et son code) ; où se trouvent signalement/blocage, suppression de compte, restauration ; mention du casting original. Coordonnées d'un contact joignable pendant la revue.
 - ☐ Le serveur de production est **en ligne, avec base de données**, pendant la revue (sinon boutique et suppression de compte répondent 503 et la revue échoue sur 2.1 « App complète »). Vérifier `GET /api/config` → `features.wallet: true`.
-- ☐ Liens profonds `animewho.app/p/CODE` : *Associated Domains* (iOS) et *App Links* vérifiés (Android) — ou retirer la fonction de la v1.
+- ☐ Liens d'invitation `https://<site>/?code=CODE` : app prête ✅ ; reste à héberger `assetlinks.json` et `apple-app-site-association`, à activer *Associated Domains* et à compiler avec `WEB_URL` (`docs/mobile/LIENS_INVITATION.md`). Sans cela, l'app partage le code seul et tout fonctionne.
+- ☐ Bouton « Mettre à jour » : sur Android il ouvre la fiche Play de `com.animewho.app` ✅ ; sur iOS, compiler avec `IOS_STORE_URL` une fois l'identifiant Apple connu (sinon le bouton est masqué).
+- ✅ App en français et en anglais (langue du téléphone, français sinon). Limites connues : les messages d'erreur du serveur et le texte de la demande ATT restent en français.
 - ☐ Google : **Public cible** 13+ (pas de tranche < 13), déclaration **Annonces** (oui), **Applications gouvernementales** (non), **Applications financières** (non), **Santé** (non), **Actualités** (non).
 - ☐ Bêta : TestFlight (testeurs externes = mini-revue Apple) et test fermé Google Play (12+ testeurs, 14 jours) à M3.
 - ☐ Déploiement Google progressif (10 % → 50 % → 100 %) ; Apple : publication manuelle après validation, en heure creuse (un redéploiement serveur coupe les parties en cours).
 
-## H. Serveur (état au 29/10/2026)
+## H. Serveur (état au 25/12/2026)
 
 - ✅ Handshake mobile, version minimale (`MIN_MOBILE_VERSION`), limites CGNAT, Elo « même réseau mobile ».
 - ✅ Webhook RevenueCat idempotent, vérification SSV AdMob (signature ECDSA réelle), droits, solde, boutique, équipement, suppression de compte, configuration distante, catalogue.
 - ✅ Signalement, blocage, mode « questions vérifiées », filtre des questions libres.
 - ✅ Filtre de mots sur les pseudonymes.
 - ☐ Outil de revue des signalements ; sanctions (bannissement de profil).
-- ☐ Éclats de fin de partie, quêtes, coffre, indices contre l'ordinateur (voir `SERVER_CHANGES.md` §6).
+- ✅ Éclats de fin de partie et leur doublement, coffre quotidien, indice et vie supplémentaire contre l'ordinateur, Éclats mensuels de l'abonnement.
+- ☐ Quêtes, cosmétiques visibles par l'adversaire (voir `SERVER_CHANGES.md` §6).
 - ☐ Hébergement de production en UE, **toujours allumé, un seul processus** (BUSINESS_PLAN §8.3 : offre gratuite ou VPS ≈ 8 €/mois ; pas d'offre qui se met en veille), sauvegarde quotidienne de la base hors de la machine, restauration testée, supervision gratuite.

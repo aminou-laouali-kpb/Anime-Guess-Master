@@ -129,6 +129,30 @@ class LeaveGameButton extends ConsumerWidget {
   }
 }
 
+/// Fiche complète d'un personnage.
+Future<void> showCharacterSheet(BuildContext context, Character character, {String? title, String? body}) =>
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: title == null ? null : Text(title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (body != null) ...[
+                Text(body, style: const TextStyle(color: AppColors.mutedForeground)),
+                const SizedBox(height: 12),
+              ],
+              SizedBox(width: 200, child: CharacterCard(character: character, compact: false)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(AppLocalizations.of(ctx).close)),
+        ],
+      ),
+    );
+
 /// Petit rappel de mon personnage secret ; touché : sa fiche complète.
 class MyCharacterChip extends StatelessWidget {
   const MyCharacterChip({super.key, required this.character});
@@ -143,21 +167,7 @@ class MyCharacterChip extends StatelessWidget {
       button: true,
       label: l.mySecretTitle,
       child: GestureDetector(
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(l.mySecretTitle),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(l.mySecretBody, style: const TextStyle(color: AppColors.mutedForeground)),
-                const SizedBox(height: 12),
-                SizedBox(width: 200, child: CharacterCard(character: c, compact: false)),
-              ],
-            ),
-            actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l.close))],
-          ),
-        ),
+        onTap: () => showCharacterSheet(context, c, title: l.mySecretTitle, body: l.mySecretBody),
         child: Container(
           width: 40,
           height: 52,

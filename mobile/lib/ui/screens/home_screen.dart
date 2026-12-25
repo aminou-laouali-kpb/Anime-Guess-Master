@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/game_controller.dart';
+import '../../application/invite_controller.dart';
 import '../../application/monetization_controller.dart';
+import '../../domain/invite.dart';
 import '../../domain/models/protocol_models.dart';
 import '../../domain/monetization/ad_policy.dart';
 import '../../domain/monetization/products.dart';
@@ -27,6 +29,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _nameDialogOpen = false;
   bool _consentDialogOpen = false;
+  bool _joinDialogOpen = false;
 
   @override
   void initState() {
@@ -34,6 +37,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (ref.read(gameControllerProvider).myName.isEmpty) _editName(required: true);
+      _maybeOfferInvite();
       _maybeShowMonetizationPrompts(ref.read(monetizationControllerProvider));
     });
   }
@@ -50,6 +54,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _nameDialogOpen = false;
     if (name != null && name.trim().isNotEmpty) {
       ref.read(gameControllerProvider.notifier).setMyName(name);
+      _maybeOfferInvite();
     }
   }
 
@@ -65,7 +70,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// Écran explicatif ATT (après la 2e partie) et proposition « Sans pub ».
   Future<void> _maybeShowMonetizationPrompts(MonetizationState m) async {
-    if (!mounted || _consentDialogOpen || _nameDialogOpen) return;
+    if (!mounted || _consentDialogOpen || _nameDialogOpen || _joinDialogOpen) return;
     final l = AppLocalizations.of(context);
     final controller = ref.read(monetizationControllerProvider.notifier);
     if (m.trackingPromptPending) {
@@ -117,8 +122,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _joinWithCode() async {
+    if (_joinDialogOpen) return;
+    _joinDialogOpen = true;
     final code = await showDialog<String>(context: context, builder: (_) => const _JoinCodeDialog());
-    if (code != null && code.isNotEmpty) ref.read(gameControllerProvider.notifier).joinRoom(code);
+    _joinDialogOpen = false;
+    if (code != null) ref.read(gameControllerProvider.notifier).joinRoom(code);
+  }
+
+  /// Lien d'invitation : code déjà rempli, le joueur confirme. On attend le
+  /// pseudo et la réponse du serveur, qui peut d'abord rendre une partie en cours.
+  Future<void> _maybeOfferInvite() async {
+    if (!mounted || _joinDialogOpen || _nameDialogOpen) return;
+    final invite = ref.read(inviteControllerProvider);
+    final game = ref.read(gameControllerProvider);
+    if (invite == null || game.myName.isEmpty || !game.synced) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _joinDialogOpen = true;
+    final code = await showDialog<String>(context: context, builder: (_) => _JoinCodeDialog(initial: invite));
+    _joinDialogOpen = false;
+    if (!mounted) return;
+    ref.read(inviteControllerProvider.notifier).clear();
+    if (code != null) ref.read(gameControllerProvider.notifier).joinRoom(code, via: 'link');
   }
 
   Future<void> _chooseBotLevel() async {
@@ -189,6 +213,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final game = ref.watch(gameControllerProvider);
     final controller = ref.read(gameControllerProvider.notifier);
     final statsEnabled = game.myStats?.enabled ?? false;
+    ref.listen(inviteControllerProvider, (_, _) => _maybeOfferInvite());
+    ref.listen(gameControllerProvider.select((s) => s.synced), (_, _) => _maybeOfferInvite());
     ref.listen<MonetizationState>(monetizationControllerProvider, (prev, next) {
       if ((next.trackingPromptPending && !(prev?.trackingPromptPending ?? false)) ||
           (next.noAdsUpsellPending && !(prev?.noAdsUpsellPending ?? false))) {
@@ -460,14 +486,15 @@ class _NameDialogState extends State<_NameDialog> {
 }
 
 class _JoinCodeDialog extends StatefulWidget {
-  const _JoinCodeDialog();
+  const _JoinCodeDialog({this.initial = ''});
+  final String initial;
 
   @override
   State<_JoinCodeDialog> createState() => _JoinCodeDialogState();
 }
 
 class _JoinCodeDialogState extends State<_JoinCodeDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {
@@ -475,9 +502,10 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
     super.dispose();
   }
 
+  bool get _complete => _controller.text.length == kRoomCodeLength;
+
   void _submit() {
-    final v = _controller.text.trim().toUpperCase();
-    if (v.isNotEmpty) Navigator.pop(context, v);
+    if (_complete) Navigator.pop(context, _controller.text);
   }
 
   @override
@@ -489,25 +517,32 @@ class _JoinCodeDialogState extends State<_JoinCodeDialog> {
         Text(l.joinDialogBody, style: const TextStyle(color: AppColors.mutedForeground)),
         const SizedBox(height: 16),
         TextField(
+          key: const Key('join-code-field'),
           controller: _controller,
           autofocus: true,
-          maxLength: 6,
           textAlign: TextAlign.center,
           textCapitalization: TextCapitalization.characters,
           inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
-            TextInputFormatter.withFunction((_, v) => v.copyWith(text: v.text.toUpperCase())),
+            // Un lien (ou un message) d'invitation collé en entier est réduit à son code.
+            TextInputFormatter.withFunction((_, v) {
+              final code = normalizeInviteInput(v.text);
+              return TextEditingValue(
+                text: code,
+                selection: TextSelection.collapsed(offset: math.min(math.max(0, v.selection.end), code.length)),
+              );
+            }),
           ],
           onChanged: (_) => setState(() {}),
           onSubmitted: (_) => _submit(),
           style: const TextStyle(fontSize: 26, letterSpacing: 10, fontWeight: FontWeight.w800, fontFamily: 'monospace'),
-          decoration: InputDecoration(labelText: l.joinCodeLabel, hintText: 'ABCDEF', counterText: ''),
+          decoration: InputDecoration(labelText: l.joinCodeLabel, hintText: 'ABCDEF'),
         ),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l.cancel)),
         FilledButton.icon(
-          onPressed: _controller.text.trim().isEmpty ? null : _submit,
+          key: const Key('join-submit'),
+          onPressed: _complete ? _submit : null,
           icon: const Icon(Icons.arrow_forward),
           label: Text(l.joinSubmit),
         ),

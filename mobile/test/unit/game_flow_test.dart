@@ -255,6 +255,7 @@ void main() {
       final c = h.container();
       addTearDown(c.dispose);
       final ctrl = c.read(gameControllerProvider.notifier);
+      h.socket.open();
       ctrl.joinQueue();
       expect(c.read(gameControllerProvider).phase, GamePhase.queue);
       ctrl.playVsBot(BotLevel.easy);

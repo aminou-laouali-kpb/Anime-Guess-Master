@@ -26,7 +26,9 @@ enum RewardedOutcome {
 /// → [preload] (à l'accueil seulement, jamais en partie).
 abstract class AdsService {
   Future<ConsentResult> gatherConsent({bool underAgeOfConsent = false});
-  Future<void> initialize();
+
+  /// [underAgeOfConsent] : moins de 16 ans, pubs non personnalisées.
+  Future<void> initialize({bool underAgeOfConsent = false});
 
   /// Faux tant que le consentement n'autorise pas de requête publicitaire.
   bool get canRequestAds;
@@ -72,12 +74,20 @@ class FakeAdsService implements AdsService {
   final List<String?> ssvCustomData = [];
   int trackingRequests = 0;
   bool initialized = false;
+  bool? consentUnderAge;
+  bool? initializedUnderAge;
 
   @override
-  Future<ConsentResult> gatherConsent({bool underAgeOfConsent = false}) async => consent;
+  Future<ConsentResult> gatherConsent({bool underAgeOfConsent = false}) async {
+    consentUnderAge = underAgeOfConsent;
+    return consent;
+  }
 
   @override
-  Future<void> initialize() async => initialized = true;
+  Future<void> initialize({bool underAgeOfConsent = false}) async {
+    initialized = true;
+    initializedUnderAge = underAgeOfConsent;
+  }
 
   @override
   bool get canRequestAds => consent != ConsentResult.refused && consent != ConsentResult.error;

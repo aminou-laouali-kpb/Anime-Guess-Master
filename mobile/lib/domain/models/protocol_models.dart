@@ -26,7 +26,10 @@ enum GameOverReason {
   /// Les deux joueurs ont trouvé : égalité, ou départage aux vies puis au temps.
   draw('draw'),
   tiebreakLives('tiebreak_lives'),
-  tiebreakTime('tiebreak_time');
+  tiebreakTime('tiebreak_time'),
+
+  /// L'adversaire est parti avant le début : personne ne gagne, rien n'est compté.
+  cancelled('cancelled');
 
   const GameOverReason(this.wire);
   final String wire;
@@ -50,6 +53,21 @@ enum BotRewardKind {
   static BotRewardKind? fromWire(Object? raw) {
     for (final k in values) {
       if (k.wire == raw) return k;
+    }
+    return null;
+  }
+}
+
+/// Pourquoi le serveur a fermé la connexion (`session_closed`). Seul [idle] peut
+/// être rouvert sans le joueur : deux appareils se voleraient la place sinon.
+enum SessionCloseReason {
+  replaced,
+  idle,
+  flood;
+
+  static SessionCloseReason? fromWire(Object? raw) {
+    for (final r in values) {
+      if (r.name == raw) return r;
     }
     return null;
   }
@@ -130,6 +148,7 @@ sealed class GameLogEntry {
           id: id,
           guesserId: json['guesserId'] as String? ?? '',
           guessedCharacterId: json['guessedCharacterId'] as String? ?? '',
+          correct: json['correct'] == true,
         );
       case 'timeout':
         return TimeoutEntry(id: id, playerId: json['playerId'] as String? ?? '');
@@ -160,9 +179,15 @@ class QnaEntry extends GameLogEntry {
 }
 
 class GuessEntry extends GameLogEntry {
-  const GuessEntry({required String id, required this.guesserId, required this.guessedCharacterId}) : super(id);
+  const GuessEntry({
+    required String id,
+    required this.guesserId,
+    required this.guessedCharacterId,
+    this.correct = false,
+  }) : super(id);
   final String guesserId;
   final String guessedCharacterId;
+  final bool correct;
 }
 
 class TimeoutEntry extends GameLogEntry {
@@ -220,6 +245,9 @@ class RoomSnapshot {
     required this.timer,
     this.lastChanceFor,
     this.extraLifePending = false,
+    this.turnMs = const {},
+    this.ratingUpdate,
+    this.opponentName,
   });
 
   final String code;
@@ -246,6 +274,13 @@ class RoomSnapshot {
 
   /// Contre l'ordinateur : dernière vie perdue, le serveur attend mon choix.
   final bool extraLifePending;
+
+  /// Écran de fin : mêmes valeurs qu'en direct (`game_over`, `rating_update`).
+  final Map<String, int> turnMs;
+  final RatingUpdate? ratingUpdate;
+
+  /// Encore connu quand l'adversaire a quitté la salle.
+  final String? opponentName;
 
   factory RoomSnapshot.fromJson(Map<String, dynamic> json) {
     final rawLog = json['log'] is List ? json['log'] as List : const [];
@@ -278,9 +313,18 @@ class RoomSnapshot {
       timer: TimerPayload.fromJson(json['timer'] is Map ? Map<String, dynamic>.from(json['timer'] as Map) : null),
       lastChanceFor: json['lastChanceFor'] as String?,
       extraLifePending: json['extraLifePending'] == true,
+      turnMs: parseTurnMs(json['turnMs']),
+      ratingUpdate: json['ratingUpdate'] is Map
+          ? RatingUpdate.fromJson(Map<String, dynamic>.from(json['ratingUpdate'] as Map))
+          : null,
+      opponentName: json['opponentName'] as String?,
     );
   }
 }
+
+Map<String, int> parseTurnMs(Object? raw) => raw is Map
+    ? {for (final e in raw.entries) if (e.value is num) '${e.key}': (e.value as num).toInt()}
+    : const {};
 
 List<PlayerState> parsePlayers(Object? raw) => raw is List
     ? raw.whereType<Map>().map((m) => PlayerState.fromJson(Map<String, dynamic>.from(m))).toList()

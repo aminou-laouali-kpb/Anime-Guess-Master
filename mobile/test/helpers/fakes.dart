@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:animewho/application/providers.dart';
+import 'package:animewho/config/app_config.dart';
 import 'package:animewho/data/api/account_api.dart';
 import 'package:animewho/data/monetization/ads_service.dart';
 import 'package:animewho/data/monetization/analytics_service.dart';
@@ -20,6 +21,21 @@ class FakeGameSocket implements GameSocket {
   bool connected = false;
   int connectCalls = 0;
   int reconnectCalls = 0;
+
+  /// Le vrai serveur accuse `leave_room` ; false : accusé encore en route.
+  bool ackLeaves = true;
+
+  /// Connexion établie : le serveur envoie toujours l'état de la salle.
+  void open({Map<String, dynamic>? room}) {
+    connected = true;
+    push(const ConnectedEvent());
+    receive('state_sync', {'room': room});
+  }
+
+  void drop([String reason = 'transport close']) {
+    connected = false;
+    push(DisconnectedEvent(reason));
+  }
 
   /// Simule un message brut du serveur (passe par le décodeur réel).
   void receive(String name, [Object? data]) => _controller.add(ServerEvent.decode(name, data));
@@ -48,7 +64,14 @@ class FakeGameSocket implements GameSocket {
   }
 
   @override
-  void send(ClientEvent event) => sent.add(event);
+  void send(ClientEvent event) {
+    sent.add(event);
+    if (event is LeaveRoom && ackLeaves) {
+      scheduleMicrotask(() {
+        if (!_controller.isClosed) push(const LeaveAcknowledgedEvent());
+      });
+    }
+  }
 
   @override
   Future<void> dispose() => _controller.close();
@@ -99,9 +122,10 @@ List<Map<String, dynamic>> boardJson() => [for (final c in fakeBoard()) c.toJson
 
 /// Conteneur Riverpod entièrement factice.
 class TestHarness {
-  TestHarness({DateTime Function()? clock, Map<String, String>? stored})
+  /// Âge déjà donné (adulte) par défaut : [age] null = premier lancement.
+  TestHarness({DateTime Function()? clock, Map<String, String>? stored, String? age = 'adult'})
       : socket = FakeGameSocket(),
-        store = InMemoryStore(stored),
+        store = InMemoryStore({StoreKeys.age: ?age, ...?stored}),
         ads = FakeAdsService(),
         purchases = FakePurchasesService(),
         analytics = RecordingAnalyticsService(),
@@ -113,6 +137,11 @@ class TestHarness {
   final FakePurchasesService purchases;
   final RecordingAnalyticsService analytics;
   final DateTime Function() now;
+  final links = StreamController<Uri>.broadcast(sync: true);
+  final List<String> shared = [];
+  final List<String> openedUrls = [];
+  bool openUrlWorks = true;
+  AppConfig config = AppConfig.fromEnvironment();
 
   List<Override> get overrides => [
         gameSocketProvider.overrideWithValue(socket),
@@ -122,6 +151,13 @@ class TestHarness {
         analyticsProvider.overrideWithValue(analytics),
         clockProvider.overrideWithValue(now),
         accountApiProvider.overrideWithValue(accountApi),
+        appConfigProvider.overrideWithValue(config),
+        inviteLinksProvider.overrideWithValue(links.stream),
+        shareTextProvider.overrideWithValue((text, {origin}) async => shared.add(text)),
+        openUrlProvider.overrideWithValue((url) async {
+          openedUrls.add(url);
+          return openUrlWorks;
+        }),
       ];
 
   /// null : aucune route compte (portefeuille local). Un test peut fournir une

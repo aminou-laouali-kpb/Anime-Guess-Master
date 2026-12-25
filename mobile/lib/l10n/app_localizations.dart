@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
+import 'app_localizations_en.dart';
 import 'app_localizations_fr.dart';
 
 // ignore_for_file: type=lint
@@ -92,7 +93,10 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('fr')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('fr'),
+  ];
 
   /// Nom de l'app. Ne jamais utiliser le nom d'un jeu de société concurrent.
   ///
@@ -1096,12 +1100,6 @@ abstract class AppLocalizations {
   /// **'Ton adversaire est de retour !'**
   String get noticeOpponentReconnected;
 
-  /// No description provided for @noticeOpponentLeftGame.
-  ///
-  /// In fr, this message translates to:
-  /// **'Ton adversaire a quitté la partie.'**
-  String get noticeOpponentLeftGame;
-
   /// No description provided for @noticeOpponentLeftRoom.
   ///
   /// In fr, this message translates to:
@@ -1875,6 +1873,144 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Terminer la partie'**
   String get extraLifeDecline;
+
+  /// No description provided for @cancelledTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Partie annulée'**
+  String get cancelledTitle;
+
+  /// No description provided for @cancelledSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ton adversaire est parti avant le début : rien n’est compté.'**
+  String get cancelledSubtitle;
+
+  /// No description provided for @logFound.
+  ///
+  /// In fr, this message translates to:
+  /// **'Trouvé !'**
+  String get logFound;
+
+  /// No description provided for @eliminateCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Écarter 1 personnage} other{Écarter {count} personnages}}'**
+  String eliminateCount(int count);
+
+  /// No description provided for @opponentAsked.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’adversaire a demandé : « {question} » {answer}'**
+  String opponentAsked(String question, String answer);
+
+  /// No description provided for @characterSheetHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Voir sa fiche'**
+  String get characterSheetHint;
+
+  /// No description provided for @ageTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ta date de naissance'**
+  String get ageTitle;
+
+  /// No description provided for @ageBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'Indique le mois et l’année. Cette information reste sur ton appareil.'**
+  String get ageBody;
+
+  /// No description provided for @ageMonth.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mois'**
+  String get ageMonth;
+
+  /// No description provided for @ageYear.
+  ///
+  /// In fr, this message translates to:
+  /// **'Année'**
+  String get ageYear;
+
+  /// No description provided for @ageRefusedTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'AnimeWho n’est pas disponible pour toi'**
+  String get ageRefusedTitle;
+
+  /// No description provided for @ageRefusedBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tu ne peux pas utiliser cette app pour le moment. Aucune information n’a été envoyée.'**
+  String get ageRefusedBody;
+
+  /// No description provided for @shareInvite.
+  ///
+  /// In fr, this message translates to:
+  /// **'Partager l’invitation'**
+  String get shareInvite;
+
+  /// No description provided for @shareInviteText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Viens me défier sur AnimeWho ! Code de la partie : {code}'**
+  String shareInviteText(String code);
+
+  /// No description provided for @updateApp.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mettre à jour'**
+  String get updateApp;
+
+  /// No description provided for @updateFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d’ouvrir le store. Cherche « AnimeWho » dans l’app du store.'**
+  String get updateFailed;
+
+  /// No description provided for @connecting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connexion au serveur…'**
+  String get connecting;
+
+  /// No description provided for @connectionRefused.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur très demandé : nouvel essai automatique…'**
+  String get connectionRefused;
+
+  /// No description provided for @idleTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tu es toujours là ?'**
+  String get idleTitle;
+
+  /// No description provided for @idleBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'La connexion a été mise en pause après un moment sans activité.'**
+  String get idleBody;
+
+  /// No description provided for @closedTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connexion fermée'**
+  String get closedTitle;
+
+  /// No description provided for @closedBody.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur a fermé la connexion.'**
+  String get closedBody;
+
+  /// No description provided for @reconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se reconnecter'**
+  String get reconnect;
 }
 
 class _AppLocalizationsDelegate
@@ -1888,7 +2024,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['fr'].contains(locale.languageCode);
+      <String>['en', 'fr'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -1897,6 +2033,8 @@ class _AppLocalizationsDelegate
 AppLocalizations lookupAppLocalizations(Locale locale) {
   // Lookup logic when only language code is specified.
   switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
     case 'fr':
       return AppLocalizationsFr();
   }

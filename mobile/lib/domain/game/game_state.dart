@@ -78,7 +78,11 @@ class GameState {
     this.ratingUpdate,
     this.isConnected = false,
     this.hasConnectedOnce = false,
-    this.connectionReplaced = false,
+    this.synced = false,
+    this.connectRefused = false,
+    this.closedReason,
+    this.closedMessage,
+    this.opponentName,
     this.myName = '',
     this.appOutdatedMessage,
     this.verifiedOnly = false,
@@ -129,8 +133,19 @@ class GameState {
   final bool isConnected;
   final bool hasConnectedOnce;
 
-  /// Le serveur a fermé notre connexion (partie ouverte sur un autre appareil).
-  final bool connectionReplaced;
+  /// `state_sync` reçu sur cette connexion : le serveur et l'app sont d'accord
+  /// sur la salle, on peut en rejoindre une autre.
+  final bool synced;
+
+  /// Le serveur refuse la connexion (plein, trop de connexions) : on réessaie.
+  final bool connectRefused;
+
+  /// Le serveur a fermé notre connexion exprès (voir [SessionCloseReason]).
+  final SessionCloseReason? closedReason;
+  final String? closedMessage;
+
+  /// Nom de l'adversaire, gardé après son départ.
+  final String? opponentName;
   final String myName;
 
   /// Le serveur refuse cette version de l'app (`app_outdated`) : texte à afficher.
@@ -144,6 +159,10 @@ class GameState {
 
   PlayerState? get me => _find(players, (p) => p.id == myPlayerId);
   PlayerState? get opponent => _find(players, (p) => p.id != myPlayerId);
+  String? get opponentDisplayName => opponent?.name ?? opponentName;
+
+  /// Partie ouverte sur un autre appareil.
+  bool get connectionReplaced => closedReason == SessionCloseReason.replaced;
   Character? characterById(String? id) => id == null ? null : _find(characters, (c) => c.id == id);
   Character? get myCharacter => characterById(myCharacterId);
   Character? get revealedOpponentCharacter => characterById(revealedOpponentCharacterId);
@@ -156,6 +175,7 @@ class GameState {
   bool get canAsk => canAct && lastChanceFor == null;
   bool get isWinner => winnerId != null && winnerId == myPlayerId;
   bool get isDraw => gameOverReason == GameOverReason.draw;
+  bool get isCancelled => gameOverReason == GameOverReason.cancelled;
   bool get vsBot => roomMode == RoomMode.bot;
   bool get inRoom => phase != GamePhase.home && phase != GamePhase.queue;
 
@@ -198,7 +218,11 @@ class GameState {
     Object? ratingUpdate = _unset,
     bool? isConnected,
     bool? hasConnectedOnce,
-    bool? connectionReplaced,
+    bool? synced,
+    bool? connectRefused,
+    Object? closedReason = _unset,
+    Object? closedMessage = _unset,
+    Object? opponentName = _unset,
     String? myName,
     Object? appOutdatedMessage = _unset,
     bool? verifiedOnly,
@@ -237,7 +261,11 @@ class GameState {
       ratingUpdate: pick(ratingUpdate, this.ratingUpdate),
       isConnected: isConnected ?? this.isConnected,
       hasConnectedOnce: hasConnectedOnce ?? this.hasConnectedOnce,
-      connectionReplaced: connectionReplaced ?? this.connectionReplaced,
+      synced: synced ?? this.synced,
+      connectRefused: connectRefused ?? this.connectRefused,
+      closedReason: pick(closedReason, this.closedReason),
+      closedMessage: pick(closedMessage, this.closedMessage),
+      opponentName: pick(opponentName, this.opponentName),
       myName: myName ?? this.myName,
       appOutdatedMessage: pick(appOutdatedMessage, this.appOutdatedMessage),
       verifiedOnly: verifiedOnly ?? this.verifiedOnly,
@@ -254,7 +282,10 @@ class GameState {
         myStats: myStats,
         isConnected: isConnected,
         hasConnectedOnce: hasConnectedOnce,
-        connectionReplaced: connectionReplaced,
+        synced: synced,
+        connectRefused: connectRefused,
+        closedReason: closedReason,
+        closedMessage: closedMessage,
         myName: myName,
         appOutdatedMessage: appOutdatedMessage,
         verifiedOnly: verifiedOnly,

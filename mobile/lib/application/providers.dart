@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show Rect;
 
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../data/api/account_api.dart';
@@ -27,6 +32,27 @@ final keyValueStoreProvider = Provider<KeyValueStore>((ref) => InMemoryStore());
 
 /// Horloge injectable (tests des règles de fréquence, chronos).
 final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// Liens ouverts par le système (invitations), le premier compris.
+final inviteLinksProvider = Provider<Stream<Uri>>((ref) => AppLinks().uriLinkStream);
+
+/// Feuille de partage du système. [origin] : d'où elle s'ouvre (obligatoire sur iPad).
+typedef ShareText = Future<void> Function(String text, {Rect? origin});
+
+final shareTextProvider = Provider<ShareText>(
+  (ref) => (text, {origin}) => SharePlus.instance.share(ShareParams(text: text, sharePositionOrigin: origin)),
+);
+
+/// Ouvre une adresse dans l'app du store ou le navigateur. false = impossible.
+final openUrlProvider = Provider<Future<bool> Function(String url)>(
+  (ref) => (url) async {
+    try {
+      return await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      return false;
+    }
+  },
+);
 
 final gameSocketProvider = Provider<GameSocket>((ref) {
   final config = ref.watch(appConfigProvider);

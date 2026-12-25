@@ -1,14 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'application/age_controller.dart';
 import 'application/game_controller.dart';
+import 'application/invite_controller.dart';
 import 'application/monetization_controller.dart';
+import 'domain/age.dart';
 import 'domain/game/game_reducer.dart';
 import 'domain/game/game_state.dart';
 import 'l10n/app_localizations.dart';
+import 'ui/screens/age_screen.dart';
 import 'ui/screens/ended_screen.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/playing_screen.dart';
@@ -18,6 +23,17 @@ import 'ui/theme.dart';
 import 'ui/widgets/game_widgets.dart';
 
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Langue du téléphone si elle est traduite, sinon français. Les messages
+/// rédigés par le serveur restent en français dans tous les cas.
+Locale resolveAppLocale(List<Locale>? device, Iterable<Locale> supported) {
+  for (final wanted in device ?? const <Locale>[]) {
+    for (final locale in supported) {
+      if (locale.languageCode == wanted.languageCode) return locale;
+    }
+  }
+  return const Locale('fr');
+}
 
 class AnimeWhoApp extends StatelessWidget {
   const AnimeWhoApp({super.key, this.startMonetization = true});
@@ -33,8 +49,7 @@ class AnimeWhoApp extends StatelessWidget {
       theme: buildAppTheme(),
       themeMode: ThemeMode.dark,
       scaffoldMessengerKey: scaffoldMessengerKey,
-      // Français seulement pour l'instant ; l'anglais = un fichier app_en.arb.
-      locale: const Locale('fr'),
+      localeListResolutionCallback: resolveAppLocale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -42,8 +57,27 @@ class AnimeWhoApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: GameShell(startMonetization: startMonetization),
+      home: AgeGate(startMonetization: startMonetization),
     );
+  }
+}
+
+/// L'âge d'abord. Le contrôleur de jeu (socket) et la monétisation (API, SDK)
+/// n'existent qu'une fois [GameShell] affiché : un joueur trop jeune, ou qui
+/// n'a pas répondu, n'envoie donc rien.
+class AgeGate extends ConsumerWidget {
+  const AgeGate({super.key, this.startMonetization = true});
+  final bool startMonetization;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Dès le lancement : le lien qui a ouvert l'app est gardé pour plus tard.
+    ref.watch(inviteControllerProvider);
+    return switch (ref.watch(ageControllerProvider)) {
+      null => const AgeScreen(),
+      AgeCategory.under13 => const AgeRefusedScreen(),
+      _ => GameShell(startMonetization: startMonetization),
+    };
   }
 }
 
@@ -66,6 +100,7 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _notices = ref.read(gameControllerProvider.notifier).notices.listen(_showNotice);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _makeRoomForInvite());
     if (widget.startMonetization) {
       // Après la première image : le formulaire de consentement peut s'afficher.
       WidgetsBinding.instance.addPostFrameCallback(
@@ -96,6 +131,20 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
     }
   }
 
+  /// Une invitation attend : l'écran d'accueil la propose. On quitte pour elle
+  /// une salle vide, la file ou un écran de fin, jamais une partie en cours.
+  void _makeRoomForInvite() {
+    if (!mounted) return;
+    final code = ref.read(inviteControllerProvider);
+    if (code == null) return;
+    final game = ref.read(gameControllerProvider);
+    if (game.roomCode == code && game.phase != GamePhase.ended) {
+      ref.read(inviteControllerProvider.notifier).clear(); // déjà dans cette salle
+    } else if (game.phase == GamePhase.queue || game.phase == GamePhase.lobby || game.phase == GamePhase.ended) {
+      ref.read(gameControllerProvider.notifier).leaveGame();
+    }
+  }
+
   void _showNotice(GameNotice n) {
     final context = scaffoldMessengerKey.currentContext;
     if (context == null) return;
@@ -112,7 +161,6 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
       NoticeKind.opponentWrongGuess => l.noticeOpponentWrongGuess,
       NoticeKind.opponentDisconnected => l.noticeOpponentDisconnected(n.number ?? 45),
       NoticeKind.opponentReconnected => l.noticeOpponentReconnected,
-      NoticeKind.opponentLeftGame => l.noticeOpponentLeftGame,
       NoticeKind.opponentLeftRoom => l.noticeOpponentLeftRoom,
       NoticeKind.opponentWantsRematch => l.noticeOpponentWantsRematch,
       NoticeKind.serverMessage => n.text ?? '',
@@ -142,6 +190,17 @@ class _GameShellState extends ConsumerState<GameShell> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     final phase = ref.watch(gameControllerProvider.select((s) => s.phase));
+    ref.listen(inviteControllerProvider, (_, _) => _makeRoomForInvite());
+    ref.listen(gameControllerProvider.select((s) => s.phase), (_, next) {
+      _makeRoomForInvite();
+      // Un message de la partie couvrirait le résultat et ses boutons.
+      if (next == GamePhase.ended) scaffoldMessengerKey.currentState?.clearSnackBars();
+      if (next == GamePhase.selection) HapticFeedback.mediumImpact();
+    });
+    // Vibration : à moi d'agir (tour ou question), même si je regarde ailleurs.
+    ref.listen(gameControllerProvider.select((s) => s.canAct || s.pendingQuestion != null), (prev, next) {
+      if (prev == false && next) HapticFeedback.mediumImpact();
+    });
     final screen = switch (phase) {
       GamePhase.home => const HomeScreen(),
       GamePhase.queue || GamePhase.lobby => const QueueLobbyScreen(),
