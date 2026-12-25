@@ -15,7 +15,7 @@ export const ATTRIBUTES: { key: VerifiableAttribute; label: string }[] = [
   { key: "anime", label: "Anime" },
 ];
 
-export const AGE_PHRASES: Record<string, string> = { child: "un enfant", teen: "un ado", adult: "un adulte" };
+export const AGE_PHRASES: Record<string, string> = { child: "un enfant", teen: "un ado", adult: "un adulte", elder: "une personne âgée" };
 export const ALIGNMENT_PHRASES: Record<string, string> = {
   hero: "un héros", villain: "un méchant", antihero: "un anti-héros", neutral: "neutre",
 };
@@ -26,7 +26,7 @@ export function valueLabel(attribute: VerifiableAttribute, value: string): strin
     case "hairColor": return value === "none" ? "chauve" : fr.hair(value);
     case "eyeColor": return fr.eyes(value);
     case "gender": return fr.gender(value);
-    case "ageRange": return AGE_PHRASES[value]?.replace(/^un /, "") ?? value;
+    case "ageRange": return AGE_PHRASES[value]?.replace(/^une? /, "") ?? value;
     case "species": return fr.species(value);
     case "alignment": return fr.alignment(value);
     case "role": return fr.role(value);

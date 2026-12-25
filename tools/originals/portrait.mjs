@@ -16,9 +16,9 @@ export const HAIR_HEX = {
   "light green": "#8fd47c",
 };
 export const EYE_HEX = {
-  blue: "#2f8ef0", red: "#e3343b", green: "#2fae5a", brown: "#8a5228", gold: "#e8b11c",
-  golden: "#e8b11c", violet: "#9a55e8", gray: "#8592a8", pink: "#f0609f", teal: "#16b3a8",
-  black: "#3a3340", dark: "#3a3340", yellow: "#e6d21c", amber: "#e39a1c",
+  blue: "#2f8ef0", red: "#e3343b", green: "#2fae5a", brown: "#8a5228",
+  purple: "#9a55e8", gray: "#8592a8", pink: "#f0609f", teal: "#16b3a8",
+  black: "#3a3340", dark: "#3a3340", yellow: "#e8b11c", amber: "#e39a1c",
 };
 export const SKIN_HEX = {
   fair: "#fde4d2", light: "#f8d6be", pale: "#fcebe2", tan: "#e5b38d", brown: "#b97f59",

@@ -69,7 +69,9 @@ Jeu en ligne à deux joueurs, en français : chacun choisit en secret un personn
 | Préparation App Store / Google Play (fiches, confidentialité, CGU, checklist) | `docs/store/` |
 | App mobile Flutter | `mobile/` (CI : `.github/workflows/mobile.yml`) |
 | Portraits (AniList) | `artifacts/api-server/src/lib/character-images.ts`, URLs en cache dans `src/data/character-images.json` |
-| Personnages (165) | `artifacts/api-server/src/data/characters.json` |
+| Personnages célèbres (165, parties entre navigateurs) | `artifacts/api-server/src/data/characters.json` |
+| Personnages originaux (72, dès qu'une app mobile joue) | `tools/originals/` (source) → `src/data/originals.json` et `public/portraits/` |
+| Choix du casting d'une partie | `artifacts/api-server/src/lib/engine/casts.ts` |
 | Création du serveur (réutilisée par les tests) | `artifacts/api-server/src/server.ts` |
 | État du jeu côté navigateur | `artifacts/anime-guess-who/src/context/GameContext.tsx` |
 | Protocole temps réel (types des événements) | `lib/game-protocol/src/index.ts` (partagé client/serveur) |
@@ -93,6 +95,7 @@ Jeu en ligne à deux joueurs, en français : chacun choisit en secret un personn
 - **Ordinateur difficile** : devine dès qu'il lui reste au moins autant de vies que de candidats (il ne peut plus perdre en devinant), et départage les questions également équilibrées par l'information attendue sur deux questions (entropie).
 - **Web et app mobile** : l'app est reconnue par `auth.client = "mobile"` **et** l'absence d'en-tête `Origin` (un navigateur en envoie toujours un). Le contrôle d'origine reste inchangé : un autre site ne peut toujours pas ouvrir de connexion de jeu.
 - **Monétisation (squelette)** : le serveur est la seule source de vérité (droits, Éclats, inventaire). Achats validés par RevenueCat (webhook idempotent), vidéos récompensées vérifiées par la signature AdMob (SSV). Rien n'est actif sans `DATABASE_URL` et les secrets.
+- **Deux castings** : les stores refusent une app qui montre des personnages sans en avoir les droits. Dès qu'un joueur utilise l'app, la grille n'utilise que les 72 personnages originaux ; entre navigateurs, ce sont les personnages célèbres. `CHARACTER_CAST=originals` impose les originaux partout. Après une modification de `tools/originals/`, lancer `node tools/originals/export.mjs`.
 - **Statistiques facultatives** : sans `DATABASE_URL`, tout le reste fonctionne.
 
 ## Tests

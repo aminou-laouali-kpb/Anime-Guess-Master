@@ -5,7 +5,8 @@ import { networkKey } from "../rate-limit";
 import { recordGame, statsEnabled } from "../stats";
 import { botReact, cancelBot } from "./bot-driver";
 import { MAX_LIVES, MIN_MOVES_FOR_RANKED_FORFEIT, TIEBREAK_MIN_GAP_MS } from "./config";
-import { allCharacters, boardOf, dealBoard, opponentOf, publicPlayers } from "./rooms";
+import { characterById } from "./casts";
+import { boardOf, dealBoard, opponentOf, publicPlayers } from "./rooms";
 import { type Engine, type Player, type Room, type Session, emitToPlayer, roomOf, socketOf } from "./state";
 import { chargeTurnTime, clearTimer, updateTimer } from "./timers";
 
@@ -172,7 +173,7 @@ export function askVerified(
 ): void {
   if (room.lastChanceFor) return; // the final guess can only be a guess
   const opponent = opponentOf(room, player);
-  const secret = allCharacters.find((c) => c.id === opponent?.selectedCharacterId);
+  const secret = characterById(opponent?.selectedCharacterId);
   if (!opponent || !secret) return;
 
   const entry: LogEntry = {
@@ -268,7 +269,7 @@ export function makeGuess(ctx: Engine, room: Room, player: Player, characterId: 
 export function startRematch(ctx: Engine, room: Room): void {
   room.phase = "selection";
   room.round += 1;
-  room.characterIds = dealBoard(); // fresh board for the rematch
+  room.characterIds = dealBoard(room); // fresh board for the rematch
   room.log = [];
   room.pendingQuestion = null;
   room.pendingAskerId = null;

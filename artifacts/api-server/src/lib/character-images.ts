@@ -1,5 +1,5 @@
 import { logger } from "./logger";
-import cachedImageFile from "../data/character-images.json" assert { type: "json" };
+import cachedImageFile from "../data/character-images.json" with { type: "json" };
 
 // Character portraits come from AniList's public API. To avoid a ~25 s lookup
 // at every startup (boards dealt meanwhile had no pictures), resolved URLs are

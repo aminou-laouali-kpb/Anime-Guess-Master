@@ -3,7 +3,8 @@
 // it before the game is over.
 //
 // Layout: state (types, shared maps, engine context), config (numbers),
-// rooms (creation, board, snapshots), timers (clocks, disconnect budget),
+// casts (famous characters on the web, original ones for the app), rooms
+// (creation, board, snapshots), timers (clocks, disconnect budget),
 // rules (moves, game end, results), bot-driver (computer turns), matchmaking
 // (quick-play queue), sessions, input (payload validation), handlers
 // (Socket.IO events).
@@ -20,7 +21,7 @@ export {
   SHUTDOWN_MESSAGE,
 } from "./config";
 export { cleanName } from "./input";
-export { getCharacters } from "./rooms";
+export { castFor, getCharacters } from "./casts";
 export { beginShutdown } from "./state";
 export type { Character, CharacterWithImage, GameServer, Player, Room } from "./state";
 

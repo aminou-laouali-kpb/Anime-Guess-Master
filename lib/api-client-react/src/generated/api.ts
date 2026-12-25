@@ -34,6 +34,7 @@ import type {
   ErrorResponse,
   HealthStatus,
   Leaderboard,
+  ListCharactersParams,
   RegisterProfileRequest,
   RegisteredProfile,
   RemoteConfigResponse,
@@ -152,21 +153,28 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
-export const getListCharactersUrl = () => {
+export const getListCharactersUrl = (params?: ListCharactersParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/characters`
+  return stringifiedParams.length > 0 ? `/api/characters?${stringifiedParams}` : `/api/characters`
 }
 
 /**
- * Returns the full list of anime characters with their attributes
+ * Returns the full list of characters of one cast with their attributes
  * @summary List all anime characters
  */
-export const listCharacters = async ( options?: Parameters<typeof customFetch>[1]): Promise<Character[]> => {
+export const listCharacters = async (params?: ListCharactersParams, options?: Parameters<typeof customFetch>[1]): Promise<Character[]> => {
 
-  return customFetch<Character[]>(getListCharactersUrl(),
+  return customFetch<Character[]>(getListCharactersUrl(params),
   {
     ...options,
     method: 'GET'
@@ -179,23 +187,23 @@ export const listCharacters = async ( options?: Parameters<typeof customFetch>[1
 
 
 
-export const getListCharactersQueryKey = () => {
+export const getListCharactersQueryKey = (params?: ListCharactersParams,) => {
     return [
-    `/api/characters`
+    `/api/characters`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListCharactersQueryOptions = <TData = Awaited<ReturnType<typeof listCharacters>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCharacters>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListCharactersQueryOptions = <TData = Awaited<ReturnType<typeof listCharacters>>, TError = ErrorType<unknown>>(params?: ListCharactersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCharacters>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListCharactersQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListCharactersQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCharacters>>> = ({ signal }) => listCharacters({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCharacters>>> = ({ signal }) => listCharacters(params, { signal, ...requestOptions });
 
 
 
@@ -213,11 +221,11 @@ export type ListCharactersQueryError = ErrorType<unknown>
  */
 
 export function useListCharacters<TData = Awaited<ReturnType<typeof listCharacters>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCharacters>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListCharactersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCharacters>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListCharactersQueryOptions(options)
+  const queryOptions = getListCharactersQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

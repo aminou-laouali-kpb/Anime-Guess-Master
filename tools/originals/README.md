@@ -2,13 +2,14 @@
 
 Ce dossier contient 72 personnages (3 lots de 24, dans 10 univers) 100 % inventés, avec des portraits SVG **générés par code**. On n'a fait appel à aucun illustrateur ni à aucune IA d'image, et aucune ressource externe n'est utilisée. L'objectif est de remplacer à terme les 165 personnages sous droits de `artifacts/api-server/src/data/characters.json` (voir `docs/business-plan/BUSINESS_PLAN.md`, §6).
 
-**Rien n'est encore branché dans le jeu.** Ce dossier sert uniquement d'atelier et de vitrine.
+**Ce dossier est la source** : le jeu utilise la copie exportée par `export.mjs`.
 
 | Fichier | Rôle |
 |---|---|
 | `characters.originals.json` | Les 72 personnages (champ `lot` : 1, 2 ou 3), au même schéma que `characters.json`, avec deux champs en plus : `bio` et `appearance` |
 | `portrait.mjs` | Générateur de portraits SVG (Node pur, déterministe, aucune dépendance) |
 | `build.mjs` | Écrit `out/<id>.svg` et la page autonome `out/preview.html` |
+| `export.mjs` | Exporte les données et les portraits WebP vers le serveur |
 | `check.mjs` | Contrôle l'équilibre de jeu et le schéma, et affiche les répartitions |
 | `out/preview.html` | Les 72 cartes regroupées par univers, avec un sommaire en haut : thème sombre, lisible sur mobile, aucun lien externe (versionnée) |
 | `preview.png` | Planche des 72 portraits (capture représentative) |
@@ -86,21 +87,20 @@ Chaque univers compte 7 ou 8 personnages. Les lots 2 et 3 complètent aussi les 
    - que deux prénoms ne sont ni identiques, ni à une lettre près, ni des anagrammes (les titres comme « Reine » ou « Comte » sont ignorés).
 4. Faire un **contrôle anti-ressemblance** : la combinaison coiffure + couleur + accessoire signature + tenue ne doit rappeler aucun personnage connu.
 
-## Brancher plus tard ce casting dans le jeu (à ne pas faire maintenant)
+## Dans le jeu
 
-1. **Données.** Remplacer le contenu de `artifacts/api-server/src/data/characters.json` par le casting original, ou y ajouter le casting original. Le moteur (`artifacts/api-server/src/lib/engine/`) ne change pas : il lit les mêmes champs, et `VERIFIABLE_ATTRIBUTES` reste identique. Les champs `bio` et `appearance` sont ignorés, à moins de les exposer volontairement.
-2. **Tests.** `artifacts/api-server/src/__tests__/characters.test.ts` exige au moins 48 personnages, au moins 10 « anime » et au moins 30 % de chaque genre : les 72 personnages et les 10 univers suffisent. Vider la liste `KNOWN_INDISTINGUISHABLE`, puisque le casting original n'a pas de paire indiscernable. Vérifier aussi `artifacts/anime-guess-who/src/lib/french.test.ts`, qui exige une traduction pour chaque valeur, ainsi que `game.test.ts` et `bot.test.ts` s'ils citent des identifiants de personnages réels.
-3. **Nouvelles valeurs à traduire** (voir la sortie de `check.mjs`) :
-   - `ageRange: elder` (« âgé ») dans `AGE_PHRASES` de `artifacts/anime-guess-who/src/lib/questions.ts` et dans `mobile/lib/l10n/trait_labels.dart` (table `ageRange` et phrases d'âge) ;
-   - `species: beastkin` (« hybride animal ») et `species: merfolk` (« peuple marin ») dans `SPECIES` de `artifacts/anime-guess-who/src/lib/fr.ts` et dans `mobile/lib/l10n/trait_labels.dart`.
-4. **Portraits.**
-   - Copier `out/*.svg` dans un dossier servi par le serveur ou embarqué dans les apps. Par exemple, un dossier statique de l'API (`/portraits/<id>.svg`) ou `artifacts/anime-guess-who/public/portraits/`.
-   - Renseigner le champ `image` de chaque personnage. `artifacts/api-server/src/lib/character-images.ts` le prend déjà comme adresse imposée et saute alors la recherche AniList.
-   - Supprimer ensuite l'appel à AniList (`character-images.ts`), comme le prévoit le §6.3.
-   - Web : `CharacterCard.tsx` affiche `imageUrl` dans un `<img>`, ce qui fonctionne tel quel avec du SVG.
-   - Mobile : `mobile/lib/ui/widgets/character_card.dart` charge l'image comme une image réseau, qui ne lit pas le SVG. Il faut soit ajouter `flutter_svg`, soit convertir les SVG en PNG ou WebP au moment de la construction (Chromium sans interface, comme pour `preview.png`).
-5. **Textes.** Le libellé « Anime » de l'attribut (`questions.ts`, et l'équivalent mobile) pourra devenir « Univers ».
-6. Lancer `pnpm run typecheck`, `pnpm run test` et les tests Flutter, puis jouer une partie de bout en bout.
+Le casting est branché. Après toute modification, dans cet ordre :
+
+```bash
+node tools/originals/check.mjs
+node tools/originals/build.mjs    # planche de relecture
+node tools/originals/export.mjs   # originals.json et portraits WebP du serveur (Playwright requis)
+```
+
+- Le serveur l'utilise dès qu'un joueur de la salle est sur l'app mobile, ou partout avec `CHARACTER_CAST=originals` (`artifacts/api-server/src/lib/engine/casts.ts`).
+- Les portraits sont servis en WebP sous `/api/portraits/<id>.webp`.
+- Un test compare `originals.json` à ce dossier : il échoue si l'export a été oublié.
+- Une nouvelle valeur de trait doit être traduite dans `fr.ts` / `questions.ts` (web) et `trait_labels.dart` (mobile).
 
 ## Limites connues du style
 

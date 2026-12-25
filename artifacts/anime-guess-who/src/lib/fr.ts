@@ -21,6 +21,7 @@ const SPECIES: Record<string, string> = {
   "chimera ant": "fourmi-chimère", android: "androïde",
   immortal: "immortel", "half-elf": "demi-elfe", devil: "diable", "soul in armor": "âme dans une armure",
   ghoul: "goule", elf: "elfe",
+  beastkin: "hybride animal", merfolk: "peuple marin",
 };
 
 const GENDER: Record<string, string> = { male: "homme", female: "femme" };

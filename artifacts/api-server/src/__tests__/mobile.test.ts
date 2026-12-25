@@ -149,6 +149,52 @@ async function privateGame(aAuth = {}, bAuth = {}) {
   return { mover, other, code, otherCharacter };
 }
 
+describe("characters shown to the app", () => {
+  const universes = (c: TestClient) => (c.last("room_joined")!["characters"] as { imageUrl: string | null }[]);
+  const allOriginal = (c: TestClient) => universes(c).every((x) => x.imageUrl?.startsWith("/api/portraits/"));
+  const noneOriginal = (c: TestClient) => !universes(c).some((x) => x.imageUrl?.startsWith("/api/portraits/"));
+
+  it("deals only original characters as soon as one player uses the app", async () => {
+    const web = track(await connectClient(server, { ip: freshIp() }));
+    const phone = track(await connectClient(server, { ip: freshIp(), auth: app() }));
+    web.emit("create_room", { name: "Web" });
+    const { code } = await web.next("room_created");
+    phone.emit("join_room", { code, name: "App" });
+    await web.until(() => web.has("room_joined") && phone.has("room_joined"));
+    expect(universes(phone)).toHaveLength(24);
+    expect(allOriginal(web) && allOriginal(phone)).toBe(true);
+  });
+
+  it("does the same against the computer, and keeps the famous characters for browsers", async () => {
+    const web = track(await connectClient(server, { ip: freshIp() }));
+    const phone = track(await connectClient(server, { ip: freshIp(), auth: app() }));
+    phone.emit("play_vs_bot", { name: "App", level: "easy" });
+    web.emit("play_vs_bot", { name: "Web", level: "easy" });
+    await web.until(() => web.has("room_joined") && phone.has("room_joined"));
+    expect(allOriginal(phone)).toBe(true);
+    expect(noneOriginal(web)).toBe(true);
+    process.env["CHARACTER_CAST"] = "originals";
+    try {
+      web.emit("leave_room");
+      web.emit("play_vs_bot", { name: "Web", level: "easy" });
+      await web.until(() => allOriginal(web));
+    } finally {
+      delete process.env["CHARACTER_CAST"];
+    }
+  });
+
+  it("serves the original list and its portraits", async () => {
+    const ip = freshIp();
+    const { body } = await api(server, "/characters?cast=originals", { ip });
+    expect(body).toHaveLength(72);
+    const res = await fetch(`${server.url}${body[0].imageUrl}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/webp");
+    expect((await fetch(`${server.url}/api/portraits/nope.webp`)).status).toBe(404);
+    expect((await api(server, "/characters", { ip })).body).toHaveLength(165);
+  });
+});
+
 describe("moderation of free questions (Apple 1.2)", () => {
   it("filters objectionable free questions without sending them", async () => {
     const { mover, other } = await privateGame();

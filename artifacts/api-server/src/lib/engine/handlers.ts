@@ -221,7 +221,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
       turnMs: 0,
     });
     room.phase = "selection";
-    room.characterIds = dealBoard();
+    room.characterIds = dealBoard(room);
     emitRoomJoined(ctx, room);
     updateTimer(ctx, room);
   });
@@ -271,7 +271,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
 
     addToRoom(ctx, room, session);
     room.phase = "selection";
-    room.characterIds = dealBoard();
+    room.characterIds = dealBoard(room);
     emitRoomJoined(ctx, room);
     updateTimer(ctx, room);
   });

@@ -327,6 +327,21 @@ export type UnknownProfileResponse = ErrorResponse;
  */
 export type UnavailableResponse = ErrorResponse;
 
+export type ListCharactersParams = {
+/**
+ * The mobile app must ask for "originals" (characters invented for the game)
+ */
+cast?: ListCharactersCast;
+};
+
+export type ListCharactersCast = typeof ListCharactersCast[keyof typeof ListCharactersCast];
+
+
+export const ListCharactersCast = {
+  anime: 'anime',
+  originals: 'originals',
+} as const;
+
 export type AdmobSsvCallbackParams = {
 ad_network?: string;
 ad_unit?: string;

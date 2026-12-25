@@ -18,9 +18,13 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * Returns the full list of anime characters with their attributes
+ * Returns the full list of characters of one cast with their attributes
  * @summary List all anime characters
  */
+export const ListCharactersQueryParams = zod.object({
+  "cast": zod.enum(['anime', 'originals']).optional().describe('The mobile app must ask for \"originals\" (characters invented for the game)')
+})
+
 export const ListCharactersResponseItem = zod.object({
   "id": zod.string(),
   "name": zod.string(),

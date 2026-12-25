@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { existsSync, readdirSync, readFileSync } from "fs";
 import characters from "../data/characters.json" with { type: "json" };
+import originals from "../data/originals.json" with { type: "json" };
 
 interface Character {
   id: string;
@@ -15,14 +17,16 @@ interface Character {
   role: string;
 }
 
-const data = characters as Character[];
 const VERIFIABLE = ["hairColor", "eyeColor", "gender", "ageRange", "species", "alignment", "role", "anime"] as const;
 
 // Characters that can't be told apart by any verified question. This list must
 // only shrink: adding a new look-alike pair makes the game unwinnable for them.
 const KNOWN_INDISTINGUISHABLE: string[][] = [];
 
-describe("characters.json", () => {
+describe.each([
+  ["characters.json", characters as Character[]],
+  ["originals.json", originals as Character[]],
+])("%s", (_file, data) => {
   it("has the expected shape", () => {
     for (const c of data) {
       for (const key of ["id", "name", "anime", "gender", "hairColor", "eyeColor", "ageRange", "species", "alignment", "role"] as const) {
@@ -63,5 +67,27 @@ describe("characters.json", () => {
     }
     const lookAlikes = [...groups.values()].filter((g) => g.length > 1).map((g) => [...g].sort());
     expect(lookAlikes).toEqual(KNOWN_INDISTINGUISHABLE);
+  });
+});
+
+describe("original cast", () => {
+  const file = (path: string) => new URL(path, import.meta.url);
+
+  it("shares no id, name or universe with the famous characters", () => {
+    for (const key of ["id", "name", "anime"] as const) {
+      const famous = new Set(characters.map((c) => c[key].toLowerCase()));
+      expect(originals.filter((c) => famous.has(c[key].toLowerCase())).map((c) => c[key])).toEqual([]);
+    }
+  });
+
+  it("has one portrait per character, and no other", () => {
+    expect(readdirSync(file("../../public/portraits")).sort()).toEqual(originals.map((c) => `${c.id}.webp`).sort());
+  });
+
+  it("is up to date with tools/originals (run export.mjs otherwise)", () => {
+    const path = file("../../../../tools/originals/characters.originals.json");
+    expect(existsSync(path)).toBe(true);
+    const source = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[];
+    expect(originals).toEqual(source.map(({ bio: _b, lot: _l, appearance: _a, ...c }) => c));
   });
 });

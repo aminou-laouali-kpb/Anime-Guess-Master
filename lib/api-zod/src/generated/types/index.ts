@@ -29,6 +29,8 @@ export * from './errorResponse';
 export * from './healthStatus';
 export * from './leaderboard';
 export * from './leaderboardEntry';
+export * from './listCharactersCast';
+export * from './listCharactersParams';
 export * from './localizedName';
 export * from './registeredProfile';
 export * from './registerProfileRequest';

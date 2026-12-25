@@ -2,7 +2,8 @@ import type { Reaction } from "@workspace/game-protocol";
 import { type BotMemory, chooseBotMove, remainingCandidates } from "../bot";
 import { logger } from "../logger";
 import { TIME_SCALE } from "./config";
-import { allCharacters, opponentOf, pickRandomCharacterId } from "./rooms";
+import { characterById } from "./casts";
+import { opponentOf, pickRandomCharacterId } from "./rooms";
 import { askVerified, makeGuess, selectCharacter, startRematch } from "./rules";
 import { type Character, type Engine, type Player, type Room, isPlayerConnected } from "./state";
 
@@ -79,7 +80,7 @@ function playBotTurn(ctx: Engine, room: Room, bot: Player): void {
     }
   }
   const board = room.characterIds
-    .map((id) => allCharacters.find((c) => c.id === id))
+    .map(characterById)
     .filter((c): c is Character => Boolean(c));
 
   let move = chooseBotMove(board, memory, room.botLevel ?? "normal");

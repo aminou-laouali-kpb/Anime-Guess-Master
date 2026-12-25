@@ -1,7 +1,6 @@
 import { randomInt } from "crypto";
 import type { RoomSnapshot, TimerPayload } from "@workspace/game-protocol";
-import characters from "../../data/characters.json" with { type: "json" };
-import { imageUrlFor } from "../character-images";
+import { CASTS, castFor, characterById, withImage } from "./casts";
 import { BOARD_SIZE, MAX_LIVES } from "./config";
 import {
   type Character,
@@ -15,12 +14,6 @@ import {
 } from "./state";
 
 // Room creation, board dealing and what players are shown of a room.
-
-export const allCharacters = characters as Character[];
-
-export function getCharacters(): CharacterWithImage[] {
-  return allCharacters.map(({ image: _image, ...c }) => ({ ...c, imageUrl: imageUrlFor(c.id) }));
-}
 
 // Private room codes are the only thing keeping strangers out of a private
 // game, so they come from the CSPRNG (Math.random is predictable).
@@ -110,15 +103,16 @@ function shuffle<T>(items: T[]): T[] {
 
 // Each gender gets its fair share of the board (proportional to the whole
 // roster), so a random draw can't produce an all-male board.
-export function dealBoard(): string[] {
+export function dealBoard(room: Room): string[] {
+  const cast = CASTS[castFor(room)];
   const byGender = new Map<string, string[]>();
-  for (const c of shuffle(allCharacters)) {
+  for (const c of shuffle(cast)) {
     byGender.set(c.gender, [...(byGender.get(c.gender) ?? []), c.id]);
   }
 
   const board: string[] = [];
   for (const ids of byGender.values()) {
-    const share = Math.floor((ids.length / allCharacters.length) * BOARD_SIZE);
+    const share = Math.floor((ids.length / cast.length) * BOARD_SIZE);
     board.push(...ids.splice(0, share));
   }
   // Rounding leaves a few seats: fill them from whatever is left.
@@ -128,8 +122,10 @@ export function dealBoard(): string[] {
 }
 
 export function boardOf(room: Room): CharacterWithImage[] {
-  const byId = new Map(getCharacters().map((c) => [c.id, c]));
-  return room.characterIds.map((id) => byId.get(id)!).filter(Boolean);
+  return room.characterIds
+    .map(characterById)
+    .filter((c): c is Character => Boolean(c))
+    .map(withImage);
 }
 
 export function pickRandomCharacterId(room: Room): string {

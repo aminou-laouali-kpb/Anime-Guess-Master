@@ -17,7 +17,7 @@ const data = JSON.parse(readFileSync(join(here, "characters.originals.json"), "u
 // questions.ts, plus les nouvelles valeurs du casting original (elder, beastkin, merfolk).
 const FR = {
   hairColor: { black: "noirs", blonde: "blonds", none: "chauve", brown: "bruns", red: "roux", green: "verts", orange: "orange", pink: "roses", silver: "argentés", white: "blancs", blue: "bleus", purple: "violets" },
-  eyeColor: { blue: "bleus", red: "rouges", gray: "gris", black: "noirs", brown: "marron", green: "verts", yellow: "jaunes", violet: "violets", gold: "dorés", teal: "bleu-vert", pink: "roses" },
+  eyeColor: { blue: "bleus", red: "rouges", gray: "gris", black: "noirs", brown: "marron", green: "verts", yellow: "jaunes", purple: "violets", teal: "bleu-vert", pink: "roses" },
   gender: { male: "homme", female: "femme" },
   ageRange: { child: "enfant", teen: "ado", adult: "adulte", elder: "âgé" },
   species: { human: "humain", demon: "démon", android: "androïde", alien: "extraterrestre", elf: "elfe", beastkin: "hybride animal", merfolk: "peuple marin" },

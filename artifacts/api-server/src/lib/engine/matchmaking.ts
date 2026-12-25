@@ -40,7 +40,7 @@ export function joinQueue(ctx: Engine, session: Session): number | null {
   addToRoom(ctx, room, waiting);
   addToRoom(ctx, room, session);
   room.phase = "selection";
-  room.characterIds = dealBoard();
+  room.characterIds = dealBoard(room);
   emitRoomJoined(ctx, room);
   updateTimer(ctx, room);
   return null;
