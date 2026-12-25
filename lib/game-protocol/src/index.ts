@@ -57,7 +57,9 @@ export type GameOverReason =
   | "opponent_left"
   | "draw"
   | "tiebreak_lives"
-  | "tiebreak_time";
+  | "tiebreak_time"
+  // The opponent left before the game began: nobody won, nothing is recorded.
+  | "cancelled";
 
 export interface PlayerState {
   id: string;
@@ -95,7 +97,7 @@ export interface QnaPayload {
 
 export type LogEntry =
   | QnaPayload
-  | { type: "guess"; guesserId: string; guessedCharacterId: string }
+  | { type: "guess"; guesserId: string; guessedCharacterId: string; correct?: boolean }
   | { type: "timeout"; playerId: string };
 
 // actingPlayerId: who must act before the deadline (null = both players).
@@ -135,6 +137,10 @@ export interface RoomSnapshot {
   // Against the computer: waiting for the player to continue or give up.
   extraLifePending: boolean;
   timer: TimerPayload;
+  // On the end screen, so a reload shows the same result.
+  turnMs?: Record<string, number>;
+  ratingUpdate?: RatingUpdate | null;
+  opponentName?: string | null; // still known once the opponent left the room
 }
 
 export interface PlayerStats {
@@ -176,7 +182,8 @@ export interface ClientToServerEvents {
   // extraLife: this client can handle extra_life_offer (rewarded videos).
   play_vs_bot: (payload: { name: string; level: BotLevel; extraLife?: boolean }) => void;
   join_room: (payload: { code: string; name: string }) => void;
-  leave_room: () => void;
+  // The ack tells the client that anything received before it is stale.
+  leave_room: (ack?: () => void) => void;
   select_character: (payload: { characterId: string }) => void;
   ask_question: (
     payload: { question: string } | { attribute: VerifiableAttribute; value: string },
@@ -229,10 +236,14 @@ export interface ServerToClientEvents {
     // both players found the character, so the end screen can explain the tiebreak.
     turnMs?: Record<string, number>;
     opponentCharacterId: string | null;
+    // The guess or timeout that ended the game, for the recap.
+    finalEntry?: LogEntry;
   }) => void;
   // The first player guessed right; this player gets one final guess.
   last_chance: (payload: { playerId: string }) => void;
-  opponent_left: () => void;
+  // cancelled: they left before the game began. The character is theirs, when
+  // the game had begun.
+  opponent_left: (payload: { cancelled: boolean; opponentCharacterId: string | null }) => void;
   timer: (payload: TimerPayload) => void;
   reaction: (payload: { playerId: string; emoji: Reaction }) => void;
   character_assigned: (payload: { characterId: string }) => void;
@@ -258,4 +269,7 @@ export interface ServerToClientEvents {
   // "pending": AdMob hasn't confirmed the video yet, ask again in 2-3 s.
   bot_reward: (payload: BotRewardPayload) => void;
   error: (payload: { message: string }) => void;
+  // Sent just before the server closes the connection on purpose. Only "idle"
+  // may be reconnected automatically: two tabs would steal the seat in turn.
+  session_closed: (payload: { reason: "replaced" | "idle" | "flood"; message: string }) => void;
 }

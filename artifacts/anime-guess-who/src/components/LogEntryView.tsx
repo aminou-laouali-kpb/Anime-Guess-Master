@@ -9,9 +9,11 @@ interface LogEntryViewProps {
   myPlayerId: string | null;
   opponentName: string | undefined;
   characters: Character[];
+  lastChance?: boolean; // the last guess of the game: missing it costs no life
+  children?: React.ReactNode; // an action about this entry
 }
 
-export const LogEntryView: React.FC<LogEntryViewProps> = ({ log, myPlayerId, opponentName: opponentNameProp, characters }) => {
+export const LogEntryView: React.FC<LogEntryViewProps> = ({ log, myPlayerId, opponentName: opponentNameProp, characters, lastChance = false, children }) => {
   // The opponent's name isn't known yet right after a page reload.
   const opponentName = opponentNameProp ?? "Adversaire";
   if (log.type === "qna") {
@@ -24,7 +26,7 @@ export const LogEntryView: React.FC<LogEntryViewProps> = ({ log, myPlayerId, opp
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="font-bold text-primary">{askerName} :</span>
           {log.verified ? (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-green-700">
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-green-800">
               <ShieldCheck className="w-3 h-3" /> Vérifiée
             </span>
           ) : (
@@ -33,25 +35,35 @@ export const LogEntryView: React.FC<LogEntryViewProps> = ({ log, myPlayerId, opp
             </span>
           )}
         </div>
-        <p className="italic mb-2">« {text} »</p>
+        <p className="italic mb-2 [overflow-wrap:anywhere]">« {text} »</p>
         <div className="flex items-center gap-2 font-black uppercase">
           Réponse :
-          <span className={log.answer === "yes" ? "text-green-700" : "text-red-600"}>
+          <span className={log.answer === "yes" ? "text-green-700" : "text-red-700"}>
             {log.answer === "yes" ? "oui" : "non"}
           </span>
         </div>
+        {children}
       </div>
     );
   }
 
   if (log.type === "guess") {
-    const guesserName = log.guesserId === myPlayerId ? "Toi" : opponentName;
+    const attempt = log.guesserId === myPlayerId ? "Tu as tenté" : `${opponentName} a tenté`;
     const guessedChar = characters.find(c => c.id === log.guessedCharacterId);
+    if (log.correct) {
+      return (
+        <div className="bg-green-500/10 p-3 rounded-lg text-sm border border-green-600/30">
+          <div className="font-bold text-green-800 mb-1">{attempt} :</div>
+          <p className="font-bold">{guessedChar?.name}</p>
+          <div className="text-green-800 font-black uppercase mt-1">Trouvé !</div>
+        </div>
+      );
+    }
     return (
       <div className="bg-red-500/10 p-3 rounded-lg text-sm border border-red-500/30">
-        <div className="font-bold text-red-600 mb-1">{guesserName} a tenté :</div>
+        <div className="font-bold text-red-700 mb-1">{attempt} :</div>
         <p className="font-bold">{guessedChar?.name}</p>
-        <div className="text-red-600 font-black uppercase mt-1">Raté ! Une vie en moins.</div>
+        <div className="text-red-700 font-black uppercase mt-1">Raté !{!lastChance && " Une vie en moins."}</div>
       </div>
     );
   }
@@ -59,7 +71,7 @@ export const LogEntryView: React.FC<LogEntryViewProps> = ({ log, myPlayerId, opp
   const name = log.playerId === myPlayerId ? "Toi" : opponentName;
   return (
     <div className="bg-amber-500/10 p-3 rounded-lg text-sm border border-amber-500/30">
-      <div className="font-bold text-amber-700">{name} : temps écoulé — une vie en moins.</div>
+      <div className="font-bold text-amber-800">{name} : temps écoulé{!lastChance && " — une vie en moins"}.</div>
     </div>
   );
 };

@@ -76,7 +76,7 @@ export function memoryOf(room: Room, player: Player): BotMemory {
   for (const entry of room.log) {
     if (entry.type === "qna" && entry.askerId === player.id && entry.verified && entry.attribute && entry.value) {
       memory.answers.push({ attribute: entry.attribute, value: entry.value, answer: entry.answer });
-    } else if (entry.type === "guess" && entry.guesserId === player.id) {
+    } else if (entry.type === "guess" && entry.guesserId === player.id && !entry.correct) {
       memory.wrongGuesses.push(entry.guessedCharacterId);
     }
   }

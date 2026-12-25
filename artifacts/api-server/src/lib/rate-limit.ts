@@ -2,7 +2,7 @@ import type { IncomingMessage } from "http";
 import { isIPv4, isIPv6 } from "net";
 import type { RequestHandler } from "express";
 import { logger } from "./logger";
-import { httpLimits } from "./limits";
+import { httpLimits, socketLimits } from "./limits";
 import { hashToken } from "./database";
 
 // Token bucket: allows short bursts, then a steady rate.
@@ -167,5 +167,28 @@ export function httpRateLimit(): RequestHandler {
       return;
     }
     next();
+  };
+}
+
+// Caps the raw connections of one network. The Socket.IO caps (see
+// connectionGate) only see clients that sent their CONNECT packet; without
+// this, one address could hold any number of silent ones. Much higher than
+// those caps on purpose: a refusal here has no explanation for the player.
+export function rawConnectionCap() {
+  const counts = new Map<string, number>();
+  return {
+    isFull(req: IncomingMessage): boolean {
+      const { maxConnectionsPerIp, maxConnectionsPerIpMobile } = socketLimits();
+      return (counts.get(networkKey(clientIp(req))) ?? 0) >= 2 * (maxConnectionsPerIp + maxConnectionsPerIpMobile);
+    },
+    track(req: IncomingMessage, onClose: (release: () => void) => void): void {
+      const key = networkKey(clientIp(req));
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      onClose(() => {
+        const left = counts.get(key)! - 1;
+        if (left > 0) counts.set(key, left);
+        else counts.delete(key);
+      });
+    },
   };
 }

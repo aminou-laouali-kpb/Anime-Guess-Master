@@ -106,7 +106,7 @@ describe("disconnections and the clock", () => {
     let staller = g.b;
     for (let i = 0; i < 2; i++) {
       staller.socket.disconnect();
-      expect((await g.a.next("opponent_disconnected"))["graceSeconds"]).toBeCloseTo(2.25);
+      expect((await g.a.next("opponent_disconnected"))["graceSeconds"]).toBe(3); // 2.25 s, whole seconds only
       await wait(1900); // back just before the grace period ends
       const reconnected = g.a.next("opponent_reconnected");
       staller = track(await connectClient(server, { token, profile }));
@@ -117,8 +117,7 @@ describe("disconnections and the clock", () => {
     // ~3.8 s of the 4.5 s budget is gone: this time the seat is only kept for what's left.
     staller.socket.disconnect();
     const grace = (await g.a.next("opponent_disconnected"))["graceSeconds"] as number;
-    expect(grace).toBeGreaterThan(0);
-    expect(grace).toBeLessThan(0.8);
+    expect(grace).toBe(1); // less than 0.8 s, rounded up
     await g.a.next("opponent_left", 1500);
   }, 20_000);
 

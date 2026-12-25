@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, QueryConfig } from "pg";
 
 // Creates the tables if they don't exist yet, so a fresh deployment database
 // works without running `pnpm --filter @workspace/db run push` by hand.
@@ -7,7 +7,7 @@ import type { Pool } from "pg";
 // Columns added after the first release use ADD COLUMN IF NOT EXISTS so an
 // existing production database is upgraded in place.
 export async function ensureSchema(pool: Pool): Promise<void> {
-  await pool.query(`
+  const text = `
     CREATE TABLE IF NOT EXISTS players (
       id text PRIMARY KEY,
       token_hash text NOT NULL CONSTRAINT players_token_hash_unique UNIQUE,
@@ -37,6 +37,8 @@ export async function ensureSchema(pool: Pool): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now()
     );
     ALTER TABLE games ADD COLUMN IF NOT EXISTS shared_network boolean NOT NULL DEFAULT false;
+    ALTER TABLE games ADD COLUMN IF NOT EXISTS result_id text;
+    CREATE UNIQUE INDEX IF NOT EXISTS games_result_id_idx ON games (result_id);
     CREATE INDEX IF NOT EXISTS games_pair_ranked_idx ON games (winner_id, loser_id, created_at) WHERE ranked;
 
     CREATE TABLE IF NOT EXISTS entitlements (
@@ -129,5 +131,8 @@ export async function ensureSchema(pool: Pool): Promise<void> {
       content text NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     );
-  `);
+  `;
+  // Longer than the pool's query_timeout: an index on a big table takes time.
+  const query: QueryConfig & { query_timeout: number } = { text, query_timeout: 120_000 };
+  await pool.query(query);
 }

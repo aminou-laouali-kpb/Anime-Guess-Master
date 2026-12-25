@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { SmilePlus, Volume2, VolumeX } from "lucide-react";
+import { Eye, EyeOff, SmilePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useGame, useReactions } from "@/context/GameContext";
@@ -63,7 +63,7 @@ export const ReactionRow: React.FC<{ onSent?: () => void; className?: string; sh
           aria-label={LABELS[emoji]}
           title={LABELS[emoji]}
           onClick={() => { sendReaction(emoji); onSent?.(); }}
-          className="text-2xl w-9 h-9 rounded-full hover:bg-muted active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="text-2xl w-11 h-11 rounded-full hover:bg-muted active:scale-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           {emoji}
         </button>
@@ -74,9 +74,9 @@ export const ReactionRow: React.FC<{ onSent?: () => void; className?: string; sh
         aria-pressed={reactionsMuted}
         aria-label={reactionsMuted ? "Afficher les réactions de l’adversaire" : "Masquer les réactions de l’adversaire"}
         title={reactionsMuted ? "Réactions de l’adversaire masquées" : "Masquer les réactions de l’adversaire"}
-        className="w-9 h-9 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted"
+        className="w-11 h-11 rounded-full flex items-center justify-center text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        {reactionsMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+        {reactionsMuted ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
       </button>}
     </div>
   );

@@ -1,7 +1,7 @@
 import { logger } from "./logger";
 import cachedImageFile from "../data/character-images.json" with { type: "json" };
 
-// Character portraits come from AniList's public API. To avoid a ~25 s lookup
+// Character portraits come from AniList's public API. To avoid a long lookup (40 s or more)
 // at every startup (boards dealt meanwhile had no pictures), resolved URLs are
 // committed in data/character-images.json (id -> URL) and used right away;
 // AniList is only asked about characters missing from that file. Regenerate

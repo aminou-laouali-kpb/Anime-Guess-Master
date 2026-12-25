@@ -72,7 +72,12 @@ export function createRoom(code: string, mode: Room["mode"]): Room {
     timerPlayerId: null,
     pausedTimerKey: null,
     pausedTimerMs: 0,
-    timerStartedAt: null,
+    thinkingPlayerId: null,
+    thinkingSince: null,
+    turnMs: null,
+    ratingUpdates: {},
+    startedAt: 0,
+    pendingForfeit: null,
     departed: null,
     freeQuestions: [],
     extraLifeWanted: false,
@@ -158,9 +163,15 @@ export function timerPayload(room: Room): TimerPayload {
       };
 }
 
+// A finished game shows both characters; one that never began shows nothing.
+export function revealedCharacterOf(room: Room, player: Player | null | undefined): string | null {
+  return room.gameOverReason === "cancelled" ? null : (player?.selectedCharacterId ?? null);
+}
+
 // Everything a player needs to rebuild their screen after a reconnect.
 export function snapshotFor(ctx: Engine, room: Room, player: Player): RoomSnapshot {
   const opponent = opponentOf(room, player);
+  const ended = room.phase === "ended";
   const iAsked = room.pendingAskerId === player.id;
   return {
     code: room.code,
@@ -179,11 +190,13 @@ export function snapshotFor(ctx: Engine, room: Room, player: Player): RoomSnapsh
     winnerId: room.winnerId,
     gameOverReason: room.gameOverReason,
     // Only reveal the opponent's character once the game is over.
-    opponentCharacterId:
-      room.phase === "ended" ? (opponent?.selectedCharacterId ?? null) : null,
+    opponentCharacterId: ended ? revealedCharacterOf(room, opponent ?? room.departed) : null,
     rematchRequestedBy: room.rematchRequestedBy,
     lastChanceFor: room.lastChanceFor,
     extraLifePending: room.extraLifePending,
     timer: timerPayload(room),
+    opponentName: (opponent ?? room.departed)?.name ?? null,
+    ...(ended && room.turnMs ? { turnMs: room.turnMs } : {}),
+    ...(ended ? { ratingUpdate: room.ratingUpdates[player.id] ?? null } : {}),
   };
 }

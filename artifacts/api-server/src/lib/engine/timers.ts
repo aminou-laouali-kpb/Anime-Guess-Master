@@ -1,3 +1,4 @@
+import type { LogEntry } from "@workspace/game-protocol";
 import { logger } from "../logger";
 import { driveBot } from "./bot-driver";
 import {
@@ -7,6 +8,7 @@ import {
   RECONNECT_GRACE_MS,
   SELECTION_TIME_MS,
   TURN_TIME_MS,
+  WAITING_GRACE_MS,
 } from "./config";
 import { opponentOf, pickRandomCharacterId, timerPayload } from "./rooms";
 import { endGame, maybeStartGame, outOfLives } from "./rules";
@@ -15,13 +17,20 @@ import { type Engine, type Player, type Room, emitToPlayer, isPlayerConnected } 
 // Selection/turn/answer clocks, and the disconnection budget that keeps a
 // player from stalling a game by dropping out.
 
-// Adds the time the acting player has spent since their clock started to
-// their turn total (used by the tiebreak), and restarts the count from now.
+// Adds the time the acting player has spent since the last count to their
+// turn total (used by the tiebreak), and restarts the count from now.
 export function chargeTurnTime(room: Room): void {
-  if (room.timerStartedAt === null || room.timerPlayerId === null) return;
-  const player = room.players.find((p) => p.id === room.timerPlayerId);
-  if (player) player.turnMs += Date.now() - room.timerStartedAt;
-  room.timerStartedAt = Date.now();
+  if (room.thinkingSince === null) return;
+  const player = room.players.find((p) => p.id === room.thinkingPlayerId);
+  if (player) player.turnMs += Date.now() - room.thinkingSince;
+  room.thinkingSince = Date.now();
+}
+
+// Who has to move, whether or not both players are connected.
+function playerToAct(room: Room): string | null {
+  if (room.phase !== "playing" || room.players.length < 2 || room.extraLifePending) return null;
+  if (!room.pendingQuestion) return room.currentTurnPlayerId;
+  return room.players.find((p) => p.id !== room.pendingAskerId)?.id ?? null;
 }
 
 export function clearTimer(room: Room): void {
@@ -30,7 +39,6 @@ export function clearTimer(room: Room): void {
   room.timerKey = null;
   room.timerDeadline = null;
   room.timerPlayerId = null;
-  room.timerStartedAt = null;
 }
 
 // Works out who has to act next and (re)arms the deadline. Call it after
@@ -39,7 +47,7 @@ export function clearTimer(room: Room): void {
 export function updateTimer(ctx: Engine, room: Room): void {
   let key: string | null = null;
   let duration = 0;
-  let actingPlayerId: string | null = null;
+  const actingPlayerId = playerToAct(room);
 
   const everyoneHere = !room.adPause && room.players.length === 2 && room.players.every((p) => isPlayerConnected(ctx, p));
   if (everyoneHere && room.phase === "selection") {
@@ -49,11 +57,9 @@ export function updateTimer(ctx: Engine, room: Room): void {
     key = `extra-life:${room.log.length}`;
     duration = EXTRA_LIFE_TIME_MS;
   } else if (everyoneHere && room.phase === "playing" && room.pendingQuestion) {
-    actingPlayerId = room.players.find((p) => p.id !== room.pendingAskerId)?.id ?? null;
     key = `answer:${actingPlayerId}:${room.log.length}`;
     duration = ANSWER_TIME_MS;
   } else if (everyoneHere && room.phase === "playing") {
-    actingPlayerId = room.currentTurnPlayerId;
     key = `turn:${actingPlayerId}:${room.log.length}`;
     duration = TURN_TIME_MS;
   }
@@ -64,9 +70,15 @@ export function updateTimer(ctx: Engine, room: Room): void {
     return;
   }
   const hadTimer = room.timerKey !== null;
-  // The step changed (or the clock paused): the acting player's time so far
-  // counts towards their turn total; paused time never does.
+  // The step changed (or the clock paused): the time so far counts for the
+  // player who had to act, then the count goes on for whoever acts now.
   chargeTurnTime(room);
+  // It also goes on while that player is away (cutting the connection must not
+  // give free time), but not while they are here, waiting for the other one.
+  const acting = room.players.find((p) => p.id === actingPlayerId);
+  const waitsForOpponent = !everyoneHere && acting !== undefined && isPlayerConnected(ctx, acting);
+  room.thinkingPlayerId = actingPlayerId;
+  room.thinkingSince = acting && !waitsForOpponent ? Date.now() : null;
   if (key === null && room.timer && room.timerKey && room.timerDeadline !== null) {
     room.pausedTimerKey = room.timerKey;
     room.pausedTimerMs = Math.max(0, room.timerDeadline - Date.now());
@@ -79,7 +91,6 @@ export function updateTimer(ctx: Engine, room: Room): void {
     room.timerKey = key;
     room.timerDeadline = Date.now() + duration;
     room.timerPlayerId = actingPlayerId;
-    room.timerStartedAt = actingPlayerId ? Date.now() : null;
     room.timer = setTimeout(() => {
       try {
         onTimeout(ctx, room);
@@ -122,7 +133,9 @@ function onTimeout(ctx: Engine, room: Room): void {
 
   // Out of time on the last-chance guess: the first player's win stands.
   if (room.lastChanceFor && room.firstPlayerId) {
-    endGame(ctx, room, room.firstPlayerId, "correct_guess");
+    const entry: LogEntry = { type: "timeout", playerId: room.lastChanceFor };
+    room.log.push(entry);
+    endGame(ctx, room, room.firstPlayerId, "correct_guess", entry);
     return;
   }
 
@@ -138,7 +151,8 @@ function onTimeout(ctx: Engine, room: Room): void {
   room.pendingQuestion = null;
   room.pendingAskerId = null;
   room.currentTurnPlayerId = opponent.id;
-  room.log.push({ type: "timeout", playerId: staller.id });
+  const entry: LogEntry = { type: "timeout", playerId: staller.id };
+  room.log.push(entry);
 
   const announce = () =>
     ctx.io.to(room.code).emit("turn_timeout", {
@@ -148,7 +162,7 @@ function onTimeout(ctx: Engine, room: Room): void {
       while: answering ? "answering" : "playing",
     });
   if (staller.lives <= 0) {
-    outOfLives(ctx, room, staller, opponent, announce);
+    outOfLives(ctx, room, staller, opponent, entry, announce);
     return;
   }
   announce();
@@ -159,6 +173,7 @@ function onTimeout(ctx: Engine, room: Room): void {
 // their seat is kept. Keep the seat for a while so a reload or a network blip
 // isn't a forfeit, within what is left of this game's disconnection budget.
 export function startAwayClock(room: Room, player: Player | undefined): number {
+  if (room.phase === "waiting") return WAITING_GRACE_MS; // nobody is kept waiting
   let graceMs = RECONNECT_GRACE_MS;
   if (player && (room.phase === "selection" || room.phase === "playing")) {
     player.awaySince = Date.now();

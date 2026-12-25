@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, integer, boolean, serial, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, boolean, serial, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { playersTable } from "./players";
 
 // History of finished games, one row per game.
@@ -16,6 +16,9 @@ export const gamesTable = pgTable(
     // Both players shared one public IP (mobile carrier CGNAT): such games are
     // only ranked under extra conditions, see stats.ts.
     sharedNetwork: boolean("shared_network").notNull().default(false),
+    // Random id chosen by the server before saving: a retry after a lost
+    // connection can't count the same game twice. Null on older rows.
+    resultId: text("result_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   // Serves the "ranked games between these two players in the last 24 h"
@@ -25,6 +28,7 @@ export const gamesTable = pgTable(
     index("games_pair_ranked_idx")
       .on(t.winnerId, t.loserId, t.createdAt)
       .where(sql`ranked`),
+    uniqueIndex("games_result_id_idx").on(t.resultId),
   ],
 );
 

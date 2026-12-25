@@ -1,6 +1,7 @@
 import { randomBytes } from "crypto";
 import { logger } from "./logger";
 import { databaseEnabled, hashToken, isForgotten, loadDb } from "./database";
+import { TIME_SCALE } from "./engine/config";
 import { rankingLimits } from "./limits";
 import { type GameShards, creditPvpGame } from "./monetisation/ledger";
 
@@ -133,8 +134,7 @@ export function ratingChanges(
   return changes;
 }
 
-// For a draw, `winner` and `loser` are simply the two players (either order).
-export async function recordGame(params: {
+export interface GameResult {
   winner: Participant;
   loser: Participant;
   ranked: boolean;
@@ -146,7 +146,51 @@ export async function recordGame(params: {
   draw?: boolean;
   // Who earns Éclats for this game (nobody by default).
   earnsShards?: { winner: boolean; loser: boolean };
-}): Promise<{ winner: RatingUpdate; loser: RatingUpdate; shards: { winner: GameShards | null; loser: GameShards | null } } | null> {
+  // Same id on every attempt to save one game: it is only counted once.
+  resultId?: string;
+}
+
+export interface RecordedGame {
+  winner: RatingUpdate;
+  loser: RatingUpdate;
+  shards: { winner: GameShards | null; loser: GameShards | null };
+}
+
+// Waits before trying again to save a result (database restart, network cut).
+// Test hook: shorter with GAME_TIME_SCALE.
+const RETRY_DELAYS_MS = [5_000, 30_000, 120_000].map((ms) => ms * TIME_SCALE);
+const MAX_PENDING_RETRIES = 200;
+let pendingRetries = 0;
+
+/** recordGame, tried again in the background when the database is unreachable. */
+export async function recordGameWithRetries(params: GameResult, onDelayed: () => void): Promise<RecordedGame | null> {
+  const game = { ...params, resultId: randomBytes(12).toString("base64url") };
+  try {
+    return await recordGame(game);
+  } catch (err) {
+    if (pendingRetries >= MAX_PENDING_RETRIES) throw err;
+    logger.warn({ err }, "Could not save a game result, trying again later");
+  }
+  onDelayed();
+  pendingRetries += 1;
+  try {
+    for (const [i, delay] of RETRY_DELAYS_MS.entries()) {
+      await new Promise<void>((resolve) => void setTimeout(resolve, delay).unref());
+      try {
+        return await recordGame(game);
+      } catch (err) {
+        if (i === RETRY_DELAYS_MS.length - 1) throw err;
+      }
+    }
+    return null;
+  } finally {
+    pendingRetries -= 1;
+  }
+}
+
+// For a draw, `winner` and `loser` are simply the two players (either order).
+// Null: statistics are disabled, or this result was already saved.
+export async function recordGame(params: GameResult): Promise<RecordedGame | null> {
   if (!statsEnabled) return null;
   const m = await loadDb();
   const { db, playersTable, gamesTable } = m;
@@ -183,6 +227,16 @@ export async function recordGame(params: {
     const second = await upsert(winnerFirst ? params.loser : params.winner);
     const winner = winnerFirst ? first : second;
     const loser = winnerFirst ? second : first;
+
+    // An earlier attempt was saved but its answer got lost. The rows locked
+    // above keep two attempts from passing this check together.
+    if (params.resultId) {
+      const [saved] = await tx
+        .select({ id: gamesTable.id })
+        .from(gamesTable)
+        .where(eq(gamesTable.resultId, params.resultId));
+      if (saved) return null;
+    }
 
     // Same profile on both sides (two tabs): never ranked.
     let ranked = params.ranked && winner.id !== loser.id;
@@ -276,6 +330,7 @@ export async function recordGame(params: {
       // The (first) player's change; the other's may differ (own K, floor).
       ratingChange: changes.winner,
       sharedNetwork,
+      resultId: params.resultId ?? null,
     }).returning({ id: gamesTable.id });
 
     const earns = winner.id !== loser.id ? params.earnsShards : undefined;

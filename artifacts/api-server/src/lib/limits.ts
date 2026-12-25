@@ -39,5 +39,11 @@ export function rankingLimits() {
     sharedNetworkMinRankedGames: intEnv("SHARED_NETWORK_MIN_RANKED_GAMES", 5, 0),
     // …and each has had fewer than this many shared-network ranked games in 24 h.
     sharedNetworkRankedPerDay: intEnv("SHARED_NETWORK_RANKED_PER_DAY", 3, 0),
+    // Ranked games between two different networks in 24 h, whoever plays; more
+    // when one side is the app on an IPv4 address (carrier CGNAT).
+    networkPairRankedPerDay: intEnv("NETWORK_PAIR_RANKED_PER_DAY", 2, 0),
+    networkPairRankedPerDayMobile: intEnv("NETWORK_PAIR_RANKED_PER_DAY_MOBILE", 10, 0),
+    // A shorter game is recorded but never ranked: scripts finish in a second.
+    minRankedGameSeconds: intEnv("MIN_RANKED_GAME_SECONDS", 45, 0),
   };
 }

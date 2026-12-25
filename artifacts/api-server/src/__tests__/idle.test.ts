@@ -27,14 +27,45 @@ describe("idle connections", () => {
     await helpers.wait(600);
     expect(c.connected).toBe(true);
     await c.until(() => !c.connected, 3000, "disconnection");
-    expect(c.last("error")?.["message"]).toMatch(/inactivité/);
+    expect(c.last("session_closed")).toMatchObject({ reason: "idle", message: expect.stringMatching(/inactivité/) });
   });
 
-  it("drops a player alone in a private room nobody joined", async () => {
+  it("waits an hour (7.2 s here) for the friend of a player alone in a private room", async () => {
     const c = track(await helpers.connectClient(server));
     c.emit("create_room", { name: "Seul" });
     await c.next("room_created");
-    await c.until(() => !c.connected, 3000, "disconnection");
+    await helpers.wait(4000); // over three times the normal limit
+    expect(c.connected).toBe(true);
+    await c.until(() => !c.connected, 6000, "disconnection");
+    expect(c.last("session_closed")).toMatchObject({ reason: "idle" });
+  });
+
+  it("drops a player who stays on the end screen", async () => {
+    const [a, b] = [track(await helpers.connectClient(server)), track(await helpers.connectClient(server))];
+    a.emit("create_room", { name: "A" });
+    const { code } = await a.next("room_created");
+    b.emit("join_room", { code, name: "B" });
+    await a.until(() => a.has("room_joined"));
+    b.emit("leave_room");
+    await a.next("opponent_left");
+    await a.until(() => !a.connected, 4000, "disconnection");
+    expect(a.last("session_closed")).toMatchObject({ reason: "idle" });
+  });
+
+  it("doesn't count the wait for a friend against the end screen", async () => {
+    const [a, b] = [track(await helpers.connectClient(server)), track(await helpers.connectClient(server))];
+    a.emit("create_room", { name: "A" });
+    const { code } = await a.next("room_created");
+    const active = setInterval(() => b.emit("react", { emoji: "👍" }), 400);
+    await helpers.wait(3000); // over twice the normal limit
+    clearInterval(active);
+    b.emit("join_room", { code, name: "B" });
+    await a.until(() => a.has("room_joined"));
+    b.emit("leave_room");
+    await a.until(() => a.has("opponent_left"));
+    await helpers.wait(1000);
+    expect(a.connected).toBe(true);
+    await a.until(() => !a.connected, 4000, "disconnection");
   });
 
   it("keeps a player waiting in the matchmaking queue", async () => {

@@ -426,9 +426,9 @@ describe('opponent', () => {
     expect(s).toMatchObject({ phase: 'ended', opponentLeft: true, gameOverReason: 'opponent_left', winnerId: ME });
   });
 
-  it('leaving during selection ends it as my win too', () => {
+  it('leaving during selection cancels the game: nobody wins', () => {
     const s = gameReducer(gameReducer(atHome, joined), { type: 'opponent_left' });
-    expect(s).toMatchObject({ phase: 'ended', gameOverReason: 'opponent_left', winnerId: ME });
+    expect(s).toMatchObject({ phase: 'ended', opponentLeft: true, gameOverReason: 'cancelled', winnerId: null });
   });
 
   it('leaving after the end keeps the result and drops the rematch request', () => {

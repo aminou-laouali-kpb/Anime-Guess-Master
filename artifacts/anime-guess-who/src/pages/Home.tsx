@@ -1,46 +1,63 @@
-import React, { Suspense, lazy, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useGame } from "@/context/GameContext";
 import { APP_NAME, usePageHeading } from "@/components/PageHeading";
 import { RULES_SEEN_KEY, hasSeen, markSeen } from "@/components/Onboarding";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ErrorBoundary, type ErrorFallbackProps } from "@/components/error-boundary";
+import { PrivacyDialog } from "@/components/PrivacyDialog";
+import { Rank } from "@/components/Rank";
+import { SoundToggle } from "@/components/SoundToggle";
+import { clearInvite, normalizeCode, pendingInvite } from "@/lib/invite";
+import { lazyScreen } from "@/lib/lazy-screen";
 import { Gamepad2, Users, UsersRound, HelpCircle, ArrowRight, Trophy, Bot } from "lucide-react";
 import type { BotLevel } from "@/lib/socket";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 
 // The leaderboard (and the data library it needs) loads when first opened.
-const LeaderboardDialog = lazy(() =>
-  import("@/components/LeaderboardDialog").then((m) => ({ default: m.LeaderboardDialog })),
+const loadLeaderboard = () => import("@/components/LeaderboardDialog");
+const LeaderboardDialog = lazyScreen(loadLeaderboard, (m) => m.LeaderboardDialog);
+
+// The leaderboard couldn't be downloaded: the rest of the page still works.
+const LeaderboardError: React.FC<ErrorFallbackProps & { onClose: () => void }> = ({ onClose }) => (
+  <Dialog open onOpenChange={onClose}>
+    <DialogContent className="sm:max-w-md">
+      <DialogHeader>
+        <DialogTitle className="font-display text-2xl">Classement indisponible</DialogTitle>
+        <DialogDescription>Il n’a pas pu être chargé. Vérifie ta connexion puis recharge la page.</DialogDescription>
+      </DialogHeader>
+      <DialogFooter>
+        <Button onClick={() => window.location.reload()}>Recharger</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 );
 
-// Room codes are 6 letters or digits. Players may also paste a whole invite
-// link into the box: keep only the code.
-function normalizeCode(input: string): string {
-  const fromLink = input.match(/[?&]code=([A-Za-z0-9]+)/)?.[1];
-  return (fromLink ?? input).replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
-}
-
-function codeFromUrl(): string {
-  const code = new URLSearchParams(window.location.search).get("code");
-  return code ? normalizeCode(code) : "";
-}
-
 export const Home: React.FC = () => {
-  const { myName, setMyName, joinQueue, joinRoom, createPrivateRoom, playVsBot, myStats } = useGame();
+  const { myName, setMyName, joinQueue, joinRoom, createPrivateRoom, playVsBot, myStats, isConnected } = useGame();
   const [showBot, setShowBot] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [leaderboardLoaded, setLeaderboardLoaded] = useState(false);
+  // Fetched ahead: after a redeploy, a page still open couldn't get it any more.
+  const statsEnabled = Boolean(myStats?.enabled);
+  useEffect(() => {
+    if (!statsEnabled) return;
+    const id = window.setTimeout(() => void loadLeaderboard().catch(() => {}), 3000);
+    return () => window.clearTimeout(id);
+  }, [statsEnabled]);
 
   // Opened from an invite link (?code=ABC234): the join dialog comes up with
   // the code filled in, right away or once the player has picked a name.
-  const [invitedCode] = useState(() => codeFromUrl());
+  const [invitedCode] = useState(pendingInvite);
   const [showJoin, setShowJoin] = useState(Boolean(invitedCode && myName));
   const [joinCode, setJoinCode] = useState(invitedCode);
+  const changeShowJoin = (open: boolean) => {
+    setShowJoin(open);
+    if (!open) clearInvite(); // seen and dismissed
+  };
   const [showHowToPlay, setShowHowToPlay] = useState(false);
-  useEffect(() => {
-    if (invitedCode) window.history.replaceState(null, "", window.location.pathname);
-  }, [invitedCode]);
+  const [showPrivacy, setShowPrivacy] = useState(false);
 
   const [localName, setLocalName] = useState(myName);
   const [showNameModal, setShowNameModal] = useState(!myName);
@@ -103,7 +120,7 @@ export const Home: React.FC = () => {
               {myStats?.stats && (
                 <span className="text-xs font-semibold text-muted-foreground tabular-nums">
                   Score {myStats.stats.rating} · {myStats.stats.wins} V / {myStats.stats.losses} D
-                  {myStats.stats.rank ? ` · ${myStats.stats.rank}ᵉ` : ""}
+                  {myStats.stats.rank ? <> · <Rank rank={myStats.stats.rank} /></> : ""}
                 </span>
               )}
             </div>
@@ -170,6 +187,12 @@ export const Home: React.FC = () => {
               <HelpCircle className="mr-2 w-5 h-5" /> Comment jouer
             </Button>
           </div>
+          <div className="flex items-center justify-center gap-2 text-muted-foreground">
+            <Button variant="ghost" size="sm" className="font-medium" onClick={() => setShowPrivacy(true)}>
+              Confidentialité
+            </Button>
+            <SoundToggle />
+          </div>
         </div>
       </div>
 
@@ -178,7 +201,8 @@ export const Home: React.FC = () => {
         if (!myName && !open) return;
         setShowNameModal(open);
       }}>
-        <DialogContent className="sm:max-w-md">
+        {/* A name is required: no cross until there is one. */}
+        <DialogContent className="sm:max-w-md" hideClose={!myName}>
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">Choisis ta voie du ninja</DialogTitle>
             <DialogDescription>
@@ -204,7 +228,7 @@ export const Home: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={showJoin} onOpenChange={setShowJoin}>
+      <Dialog open={showJoin} onOpenChange={changeShowJoin}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">Rejoindre une partie privée</DialogTitle>
@@ -214,7 +238,7 @@ export const Home: React.FC = () => {
           </DialogHeader>
           <form onSubmit={(e) => {
             e.preventDefault();
-            if (joinCode.length === 6) joinRoom(joinCode);
+            if (joinCode.length === 6 && isConnected) joinRoom(joinCode);
           }} className="space-y-4 pt-4">
             <div className="space-y-2">
               <Label htmlFor="code">Code de la partie</Label>
@@ -231,8 +255,8 @@ export const Home: React.FC = () => {
               />
             </div>
             <DialogFooter>
-              <Button type="submit" disabled={joinCode.length !== 6} className="w-full">
-                Entrer dans l’arène <ArrowRight className="ml-2 w-4 h-4" />
+              <Button type="submit" disabled={joinCode.length !== 6 || !isConnected} className="w-full">
+                {isConnected ? <>Entrer dans l’arène <ArrowRight className="ml-2 w-4 h-4" /></> : "Connexion au serveur…"}
               </Button>
             </DialogFooter>
           </form>
@@ -240,9 +264,15 @@ export const Home: React.FC = () => {
       </Dialog>
 
       {leaderboardLoaded && (
-        <Suspense fallback={null}>
-          <LeaderboardDialog open={showLeaderboard} onOpenChange={setShowLeaderboard} />
-        </Suspense>
+        <ErrorBoundary
+          FallbackComponent={(props) =>
+            showLeaderboard ? <LeaderboardError {...props} onClose={() => setShowLeaderboard(false)} /> : null
+          }
+        >
+          <Suspense fallback={null}>
+            <LeaderboardDialog open={showLeaderboard} onOpenChange={setShowLeaderboard} />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       <Dialog open={showBot} onOpenChange={setShowBot}>
@@ -250,7 +280,7 @@ export const Home: React.FC = () => {
           <DialogHeader>
             <DialogTitle className="font-display text-2xl">Contre l’ordinateur</DialogTitle>
             <DialogDescription>
-              Entraîne-toi seul. Ces parties ne comptent pas dans le classement.
+              {isConnected ? "Entraîne-toi seul. Ces parties ne comptent pas dans le classement." : "Connexion au serveur…"}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2 pt-2">
@@ -262,6 +292,7 @@ export const Home: React.FC = () => {
               <Button
                 key={level}
                 variant="outline"
+                disabled={!isConnected}
                 className="h-auto py-3 flex flex-col items-start text-left border-2"
                 onClick={() => { setShowBot(false); playVsBot(level); }}
               >
@@ -281,8 +312,8 @@ export const Home: React.FC = () => {
           <div className="space-y-4 text-sm leading-relaxed">
             <p><strong>1. Choix :</strong> chaque joueur choisit en secret un personnage parmi les 24 de la grille (90 s).</p>
             <p><strong>2. Questions :</strong> à ton tour (60 s), pose une question fermée sur le personnage de l’adversaire. Une <em>question vérifiée</em> (cheveux, yeux, anime…) reçoit sa réponse directement du jeu : impossible de mentir. Une <em>question libre</em> (« Se bat-il avec une épée ? ») est posée à ton adversaire, et ses réponses sont révélées à la fin.</p>
-            <p><strong>3. Élimination :</strong> touche les personnages de ta grille pour les écarter, touche-les à nouveau pour les remettre. Après une question vérifiée, le bouton « Les écarter » le fait pour toi.</p>
-            <p><strong>4. Victoire :</strong> quand tu penses avoir trouvé, utilise ton tour pour deviner. Une mauvaise réponse ou un temps écoulé coûte une vie ; à 3 vies perdues, la partie est perdue. <em>Dernière chance</em> : si le joueur qui a commencé trouve le premier, son adversaire a droit à une dernière devinette (sans question). S’il trouve aussi, les vies perdues puis le temps de réflexion départagent les deux joueurs ; à égalité, c’est un match nul.</p>
+            <p><strong>3. Élimination :</strong> touche les personnages de ta grille pour les écarter, touche-les à nouveau pour les remettre. Après une question vérifiée, le bouton « Les écarter » le fait pour toi. Un appui long sur une carte montre sa fiche.</p>
+            <p><strong>4. Victoire :</strong> quand tu penses avoir trouvé, utilise ton tour pour deviner. Une mauvaise réponse ou un temps écoulé coûte une vie ; à 3 vies perdues, la partie est perdue. <em>Dernière chance</em> : si le joueur qui a commencé trouve le premier, son adversaire a droit à une dernière devinette (sans question). S’il trouve aussi, les vies perdues puis le temps de réflexion départagent les deux joueurs ; à égalité, c’est un match nul. Contre l’ordinateur, seules les vies comptent.</p>
           </div>
           <DialogFooter>
             <Button onClick={() => setShowHowToPlay(false)}>Compris</Button>
@@ -290,6 +321,7 @@ export const Home: React.FC = () => {
         </DialogContent>
       </Dialog>
 
+      <PrivacyDialog open={showPrivacy} onOpenChange={setShowPrivacy} />
     </div>
   );
 };

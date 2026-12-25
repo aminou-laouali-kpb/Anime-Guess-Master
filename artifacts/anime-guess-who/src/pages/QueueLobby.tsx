@@ -2,11 +2,12 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useGame } from "@/context/GameContext";
 import { Button } from "@/components/ui/button";
+import { SoundToggle } from "@/components/SoundToggle";
 import { usePageHeading } from "@/components/PageHeading";
 import { Loader2, ArrowLeft, Copy, CheckCircle2, Bot, Share2 } from "lucide-react";
 
 export const QueueLobby: React.FC = () => {
-  const { phase, queuePosition, roomCode, leaveGame, playVsBot } = useGame();
+  const { phase, queuePosition, roomCode, leaveGame, playVsBot, isConnected, pausedForIdle } = useGame();
   const [copied, setCopied] = useState(false);
   const heading = phase === "queue" ? "Recherche d’un adversaire" : "En attente d’un adversaire";
   const headingRef = usePageHeading(heading);
@@ -65,11 +66,12 @@ export const QueueLobby: React.FC = () => {
           <ArrowLeft className="w-5 h-5" />
         </Button>
       </div>
+      <SoundToggle className="absolute top-4 right-4 rounded-full text-muted-foreground" />
 
-      <div className="flex flex-col items-center text-center max-w-md w-full gap-8">
+      <div className="flex flex-col items-center text-center max-w-md w-full gap-8 short:gap-3">
         <div className="relative">
           <div className="absolute inset-0 bg-primary/20 blur-xl rounded-full animate-pulse" />
-          <Loader2 className="w-24 h-24 animate-spin text-primary relative z-10" />
+          <Loader2 className="w-24 h-24 short:w-12 short:h-12 animate-spin text-primary relative z-10" />
         </div>
 
         <div className="space-y-2">
@@ -77,9 +79,15 @@ export const QueueLobby: React.FC = () => {
             {heading}
           </h1>
           <p className="text-muted-foreground font-medium">
-            {phase === "queue" 
-              ? `Position dans la file : ${queuePosition || '…'}`
-              : "Envoie ce code à la personne avec qui tu veux jouer."}
+            {pausedForIdle
+              ? "Ta partie est en pause. Touche l’écran pour la reprendre."
+              : !isConnected
+              ? "Connexion au serveur…"
+              : phase === "queue"
+                ? `Position dans la file : ${queuePosition || '…'}`
+                : roomCode
+                  ? "Envoie ce code à la personne avec qui tu veux jouer."
+                  : "Création de la partie…"}
           </p>
         </div>
 
@@ -93,8 +101,8 @@ export const QueueLobby: React.FC = () => {
         )}
 
         {phase === "lobby" && roomCode && (
-          <div className="w-full flex flex-col gap-2 mt-4">
-            <div className="bg-muted border border-border p-4 rounded-xl flex items-center justify-between">
+          <div className="w-full flex flex-col gap-2 mt-4 short:mt-0">
+            <div className="bg-muted border border-border p-4 short:p-2 rounded-xl flex items-center justify-between">
               <span className="font-mono text-3xl tracking-[0.3em] font-bold w-full text-center pl-4">
                 {roomCode}
               </span>

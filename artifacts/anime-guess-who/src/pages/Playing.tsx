@@ -11,7 +11,9 @@ import { AwaitingAnswer } from "@/components/playing/AwaitingAnswer";
 import { AskDialog } from "@/components/playing/AskDialog";
 import { GuessDialog } from "@/components/playing/GuessDialog";
 import { HistoryDrawer } from "@/components/playing/HistoryDrawer";
-import { RULE_OUT_TOAST, useAutoEliminate } from "@/hooks/use-auto-eliminate";
+import { LastMoves } from "@/components/playing/LastMoves";
+import { CharacterSheet } from "@/components/CharacterSheet";
+import { useAutoEliminate } from "@/hooks/use-auto-eliminate";
 import { plural } from "@/lib/fr";
 import { toast } from "sonner";
 
@@ -31,6 +33,7 @@ export const Playing: React.FC = () => {
     myPlayerId,
     myEliminatedIds,
     opponentConnected,
+    opponentName: departedName,
     timer,
     roomMode,
     myCharacterId,
@@ -77,9 +80,10 @@ export const Playing: React.FC = () => {
     : lastChanceFor
       ? (isMyTurn ? "Dernière chance : devine !" : "Dernière chance de l’adversaire")
       : isMyTurn ? "À toi de jouer" : "Tour de l’adversaire";
+  const opponentName = opponent?.name ?? departedName ?? "Adversaire";
   // The tab title follows the game, so a player in another tab sees their turn.
   const headingRef = usePageHeading(
-    pendingQuestion ? "Question reçue" : awaitingAnswerFor ? "En attente de la réponse" : turnText,
+    !opponentConnected ? "Adversaire déconnecté" : pendingQuestion ? "Question reçue" : awaitingAnswerFor ? "En attente de la réponse" : turnText,
     // A question dialog open on arrival takes the focus itself.
     !pendingQuestion && !awaitingAnswerFor,
   );
@@ -90,12 +94,6 @@ export const Playing: React.FC = () => {
     markSeen(CROSS_OUT_HINT_KEY);
     setShowHint(false);
   }, []);
-  // Crossing out a card means the tip has done its job.
-  const initialEliminations = useRef(eliminatedIds);
-  useEffect(() => {
-    if (showHint && eliminatedIds !== initialEliminations.current) dismissHint();
-  }, [eliminatedIds, showHint, dismissHint]);
-
   // If my turn ends while a dialog is open (time out), close it: acting now
   // would only get "Ce n'est pas ton tour."
   useEffect(() => {
@@ -107,13 +105,14 @@ export const Playing: React.FC = () => {
 
   // One stable function for all 24 cards, so they don't all redraw on each toggle.
   const toggleElimination = useCallback((id: string) => {
+    dismissHint(); // crossing out a card means the tip has done its job
     setEliminatedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [dismissHint]);
 
   const eliminate = useCallback((ids: string[]) => {
     setEliminatedIds(prev => {
@@ -136,12 +135,20 @@ export const Playing: React.FC = () => {
     return () => clearTimeout(timer);
   }, [eliminatedIds, syncEliminations]);
 
-  useAutoEliminate({ gameLog, myPlayerId, characters, eliminatedIds, eliminate });
+  useAutoEliminate({ gameLog, myPlayerId, eliminate });
 
-  // The "Les écarter" offer would sit on top of a dialog: drop it when one opens.
+  // The sheet of a character of the board (long press).
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [showSheet, setShowSheet] = useState(false);
+  const inspect = useCallback((id: string) => {
+    setInspectedId(id);
+    setShowSheet(true);
+  }, []);
+
+  // A message would sit on top of a dialog, and trap the keyboard outside it.
   useEffect(() => {
-    if (showAskModal || showGuessModal) toast.dismiss(RULE_OUT_TOAST);
-  }, [showAskModal, showGuessModal]);
+    if (showAskModal || showGuessModal || showSheet) toast.dismiss();
+  }, [showAskModal, showGuessModal, showSheet]);
 
   // How many are left, and how to cross one out (the board is the main tool).
   const remaining = characters.filter(c => !eliminatedIds.has(c.id)).length;
@@ -163,23 +170,33 @@ export const Playing: React.FC = () => {
 
       {/* Top HUD (Opponent) + turn banner stay visible while scrolling the board */}
       <div className="sticky top-0 z-40">
-        <OpponentBar opponent={opponent} vsBot={vsBot} headingRef={headingRef} />
+        <div className="short:flex short:border-b short:border-border">
+        <OpponentBar opponent={opponent} headingRef={headingRef} />
         <TurnBanner
           turnText={turnText}
           isMyTurn={isMyTurn}
           showCountdown={opponentConnected && !pendingQuestion && !awaitingAnswerFor}
           deadline={timer?.deadline}
         />
+        </div>
+        <LastMoves
+          gameLog={gameLog}
+          myPlayerId={myPlayerId}
+          opponentName={opponentName}
+          characters={characters}
+          eliminatedIds={eliminatedIds}
+          onEliminate={eliminate}
+        />
       </div>
 
-      <p className="px-3 pt-3 max-w-6xl mx-auto w-full text-xs font-bold text-muted-foreground" aria-live="polite">
+      <p className="px-3 pt-3 short:pt-2 max-w-6xl mx-auto w-full text-xs font-bold text-muted-foreground" aria-live="polite">
         <span className="text-foreground tabular-nums">{remaining}</span> {plural(remaining, "possible", "possibles")} sur {characters.length}
-        <span className="font-medium"> · touche une carte pour l’écarter</span>
+        <span className="font-medium"> · touche une carte pour l’écarter, appui long pour sa fiche</span>
       </p>
 
       {showHint && <CrossOutHint onDismiss={dismissHint} />}
 
-      <Board characters={characters} eliminatedIds={eliminatedIds} onToggle={toggleElimination} />
+      <Board characters={characters} eliminatedIds={eliminatedIds} onToggle={toggleElimination} onInspect={inspect} />
 
       <PlayerBar
         ref={hudRef}
@@ -204,7 +221,18 @@ export const Playing: React.FC = () => {
         onAnswer={answerQuestion}
       />
 
-      <AwaitingAnswer question={awaitingAnswerFor} deadline={timer?.deadline} headingRef={headingRef} />
+      <AwaitingAnswer
+        question={awaitingAnswerFor}
+        deadline={timer?.deadline}
+        opponentConnected={opponentConnected}
+        headingRef={headingRef}
+      />
+
+      <CharacterSheet
+        character={characters.find(c => c.id === inspectedId)}
+        open={showSheet}
+        onOpenChange={setShowSheet}
+      />
 
       <AskDialog
         open={showAskModal}
@@ -232,8 +260,10 @@ export const Playing: React.FC = () => {
         bottom={hudHeight}
         gameLog={gameLog}
         myPlayerId={myPlayerId}
-        opponentName={opponent?.name}
+        opponentName={opponentName}
         characters={characters}
+        eliminatedIds={eliminatedIds}
+        onEliminate={eliminate}
       />
 
     </div>

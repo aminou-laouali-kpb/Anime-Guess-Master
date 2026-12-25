@@ -76,7 +76,11 @@ async function leave(...clients: TestClient[]) {
 }
 
 describe.skipIf(!hasDatabase)("player stats and leaderboard (Postgres)", () => {
+  const savedMinSeconds = process.env["MIN_RANKED_GAME_SECONDS"];
+
   beforeAll(async () => {
+    // These games last a second; the minimum duration has its own test below.
+    process.env["MIN_RANKED_GAME_SECONDS"] = "0";
     server = await startServer();
     const { initStats } = await import("../lib/stats");
     await initStats(); // creates the tables, like index.ts does at startup
@@ -87,6 +91,8 @@ describe.skipIf(!hasDatabase)("player stats and leaderboard (Postgres)", () => {
   afterAll(async () => {
     open.forEach((c) => c.close());
     await server.close();
+    if (savedMinSeconds === undefined) delete process.env["MIN_RANKED_GAME_SECONDS"];
+    else process.env["MIN_RANKED_GAME_SECONDS"] = savedMinSeconds;
   });
 
   beforeEach(async () => {
@@ -180,6 +186,90 @@ describe.skipIf(!hasDatabase)("player stats and leaderboard (Postgres)", () => {
     const start = await a.next("game_start");
     return start["currentTurnPlayerId"] === a.playerId ? { mover: a, other: b } : { mover: b, other: a };
   }
+
+  /** Both players ask two questions each: a forfeit counts for the rating from there. */
+  async function reallyPlay(mover: TestClient, other: TestClient) {
+    for (const asker of [mover, other, mover, other]) {
+      const answered = asker.count("question_answered");
+      asker.emit("ask_question", { attribute: "gender", value: "male" });
+      await asker.until(() => asker.count("question_answered") > answered, 3000, "the answer");
+    }
+  }
+
+  it("doesn't rank a game shorter than MIN_RANKED_GAME_SECONDS", async () => {
+    process.env["MIN_RANKED_GAME_SECONDS"] = "45";
+    try {
+      const [a, b] = [await newPlayer(), await newPlayer()];
+      expect(await playQuickGame(a, b)).toMatchObject({ ranked: false });
+    } finally {
+      process.env["MIN_RANKED_GAME_SECONDS"] = "0";
+    }
+  });
+
+  it("ranks at most 2 games per pair of networks per day, even with a new profile each time", async () => {
+    const results: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      const [main, alt] = [await newPlayer({ ip: "198.18.0.1" }), await newPlayer({ ip: "198.18.0.2" })];
+      results.push((await playQuickGame(main, alt))["ranked"] as boolean);
+      main.close();
+      alt.close();
+      await wait(100);
+    }
+    expect(results).toEqual([true, true, false]);
+  });
+
+  it("records nothing when a player leaves during selection", async () => {
+    const [a, b] = [await newPlayer(), await newPlayer()];
+    a.emit("join_lobby", { name: "A" });
+    await a.next("in_queue");
+    b.emit("join_lobby", { name: "B" });
+    await b.next("room_joined");
+    b.emit("leave_room");
+    await a.next("opponent_left");
+    await wait(200);
+    expect(await myStats(a)).toBeNull();
+  });
+
+  it("ranks quitting during the last chance as a found character, however early", async () => {
+    const [a, b] = [await newPlayer(), await newPlayer()];
+    const { mover, other } = await startQuickGame(a, b);
+    const chars = a.last("room_joined")!["characters"] as { id: string }[];
+    mover.emit("make_guess", { characterId: (mover === a ? chars[1] : chars[0])!.id });
+    await other.next("last_chance");
+    other.emit("leave_room");
+    expect(await mover.next("rating_update")).toMatchObject({ ranked: true, delta: 20 });
+  });
+
+  it("leaving a disconnected opponent: they win if they come back, lose if they don't", async () => {
+    for (const comesBack of [true, false]) {
+      const [a, b] = [await newPlayer(), await newPlayer()];
+      const { mover, other } = await startQuickGame(a, b);
+      await reallyPlay(mover, other);
+      b.socket.disconnect();
+      await a.next("opponent_disconnected");
+      a.emit("leave_room");
+      await wait(200);
+      expect(await myStats(a)).toBeNull(); // not settled yet
+      if (comesBack) {
+        const back = track(await connectClient(server, { token: b.token, profile: b.profile, ip: "203.0.113.249" }));
+        await back.until(() => back.has("rating_update"), 3000, "the result");
+        expect(back.last("rating_update")).toMatchObject({ ranked: true, delta: 20 });
+      } else {
+        await wait(2600); // their grace period runs out
+        expect(await myStats(a)).toMatchObject({ wins: 1, rating: 1020 });
+      }
+    }
+  });
+
+  it("records nothing when both players vanish", async () => {
+    const [a, b] = [await newPlayer(), await newPlayer()];
+    const { mover, other } = await startQuickGame(a, b);
+    await reallyPlay(mover, other);
+    a.close();
+    b.close();
+    await wait(2800);
+    expect((await query("SELECT count(*)::int AS n FROM games")).rows[0]!["n"]).toBe(0);
+  });
 
   it("counts leaving right away as a loss, but doesn't rank it", async () => {
     const [a, b] = [await newPlayer(), await newPlayer()];

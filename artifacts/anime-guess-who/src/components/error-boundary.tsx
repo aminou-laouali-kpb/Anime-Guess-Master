@@ -5,6 +5,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { ChunkLoadError } from '@/lib/lazy-screen';
+
 export interface ErrorFallbackProps {
   error: Error;
   resetError: () => void;
@@ -53,7 +55,8 @@ function DefaultFallback({ error, resetError }: ErrorFallbackProps) {
         ) : null}
         <button
           type="button"
-          onClick={resetError}
+          // A screen that failed to download stays failed until a page load.
+          onClick={error instanceof ChunkLoadError ? () => window.location.reload() : resetError}
           className="mt-4 rounded bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-700"
         >
           Réessayer

@@ -89,6 +89,13 @@ describe("moderation helpers", () => {
   it("replaces an objectionable player name by the default one", () => {
     expect(cleanName("Sal0pe du 93")).toBe("Joueur");
     expect(cleanName("Kenji")).toBe("Kenji");
+    for (const blank of ["\u3164", "\u2800", "\u115F", "\u034F", "\uFE0F", "Ordinateur (difficile)", "ＯＲＤＩＮＡＴＥＵＲ（facile）"]) {
+      expect(cleanName(blank)).toBe("Joueur");
+    }
+    expect(cleanName("🔥🔥")).toBe("🔥🔥");
+    expect(cleanName("Ordinateur")).toBe("Ordinateur");
+    expect(cleanName("a".repeat(23) + "🔥🔥")).toBe("a".repeat(23) + "🔥"); // never half an emoji
+    expect(cleanName("Z" + "\u0335".repeat(20))).toBe("Z" + "\u0335".repeat(3));
   });
 
   it("derives a stable block key that reveals nothing of the profile token", () => {
