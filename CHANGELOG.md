@@ -29,12 +29,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - `engines.node >= 22` à la racine, `.editorconfig`.
 - Nettoyage : suppression du script `hello` et d’entrées obsolètes de `pnpm-workspace.yaml` (`lib/integrations/*`, `stripe-replit-sync`, réglages liés à Expo).
 - `README.md` et ce journal.
-- Moteur de jeu découpé en modules (`artifacts/api-server/src/lib/engine/`) avec un contexte explicite{S}; types de personnages unifiés avec `BoardCharacter`.
-- Client{S}: état de partie dans un réducteur pur et testé (`gameReducer.ts`), écran de jeu découpé en composants (`components/playing/`), `useReactions()` séparé.
-- Sécurité{S}: clé réseau `networkKey()` (IPv6 par /64) pour les limites par IP, sockets inactives fermées après 10{S}min, codes de salle via `crypto.randomInt`, arrêt propre sur SIGTERM.
-- Index Postgres `games_pair_ranked_idx`{S}; cache d’URL de portraits `character-images.json` et script `fetch-character-images`{S}; service worker minimal pour les fichiers versionnés{S}; WebSocket tenté avant le polling.
-- TypeScript plus strict (`strictFunctionTypes`, `noUnusedLocals`){S}; ESLint sans avertissement.
-- Tests{S}: 107 côté serveur (dont 15 avec Postgres), 87 côté client.
+- Moteur de jeu découpé en modules (`artifacts/api-server/src/lib/engine/`) avec un contexte explicite ; types de personnages unifiés avec `BoardCharacter`.
+- Client : état de partie dans un réducteur pur et testé (`gameReducer.ts`), écran de jeu découpé en composants (`components/playing/`), `useReactions()` séparé.
+- Sécurité : clé réseau `networkKey()` (IPv6 par /64) pour les limites par IP, sockets inactives fermées après 10 min, codes de salle via `crypto.randomInt`, arrêt propre sur SIGTERM.
+- Index Postgres `games_pair_ranked_idx` ; cache d’URL de portraits `character-images.json` et script `fetch-character-images` ; service worker minimal pour les fichiers versionnés ; WebSocket tenté avant le polling.
+- TypeScript plus strict (`strictFunctionTypes`, `noUnusedLocals`) ; ESLint sans avertissement.
 
 ## 2026-10-18
 

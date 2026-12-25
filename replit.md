@@ -19,7 +19,11 @@ Jeu en ligne à deux joueurs, en français : chacun choisit en secret un personn
 | Variable | Rôle |
 |---|---|
 | `DATABASE_URL` | Connexion Postgres. Active les statistiques, le classement et la monétisation (portefeuille d'Éclats, droits, récompenses publicitaires) ; les tables sont créées au démarrage. Sans elle, le jeu fonctionne et ces fonctions sont masquées (`503 monetisation_disabled`). |
-| `SITE_URL` | Adresse publique du site (ex. `https://anime-guess-master.replit.app`). Sert, à la **construction**, à rendre absolue l'URL de l'image d'aperçu et à ajouter l'adresse canonique. |
+| `SITE_URL` | Adresse publique du site (ex. `https://anime-guess-master.replit.app`). À la **construction** : URL absolue de l'image d'aperçu et adresse canonique. À l'**exécution** : origine autorisée pour les WebSocket. |
+| `PORT`, `BASE_PATH` | Port d'écoute et chemin de base, fixés par les fichiers `artifact.toml` sur Replit. |
+| `LOG_LEVEL` | Niveau des journaux Pino (défaut `info`). |
+| `REPLIT_DOMAINS`, `REPLIT_DEV_DOMAIN` | Fournies par Replit : domaines autorisés pour les WebSocket. |
+| `CHARACTER_CAST` | `originals` : les personnages originaux dans toutes les parties, même entre navigateurs. |
 | `ALLOWED_ORIGINS` | Origines supplémentaires autorisées (CORS et WebSocket), séparées par des virgules. Par défaut : même site uniquement. |
 | `TRUSTED_PROXY_HOPS` | Nombre de proxys devant l'API qui complètent `X-Forwarded-For` (défaut 1 = proxy de Replit). L'adresse du joueur est lue **à droite** de cet en-tête, jamais à gauche (falsifiable). Au démarrage, le serveur logge `Client IP taken from X-Forwarded-For` avec le nombre d'entrées, pour vérifier ce réglage. |
 | `GAME_TIME_SCALE` | **Tests uniquement** : accélère tous les chronos (0.05 = 20 fois plus vite). Toujours 1 en production. |
@@ -111,7 +115,7 @@ Jeu en ligne à deux joueurs, en français : chacun choisit en secret un personn
 ## Pièges
 
 - **Ajouter un personnage** : renseigner tous les champs dans `characters.json` avec des valeurs en minuscules déjà connues, et vérifier la traduction dans `fr.ts` (le test web le rappelle). Deux personnages qui ne diffèrent sur aucun des 8 traits rendent la partie indevinable : le test de données refuse tout nouveau cas (il n'y en a aucun aujourd'hui).
-- **Les images** : les adresses déjà trouvées sont dans `artifacts/api-server/src/data/character-images.json` (id → URL), utilisées dès le démarrage ; AniList n'est interrogé (~25 s pour tout) que pour les personnages absents de ce fichier. Après un ajout de personnages, régénérer le fichier avec `pnpm --filter @workspace/scripts run fetch-character-images` (réseau requis vers `graphql.anilist.co`), relire le diff et le committer. Si une image est fausse ou manque, ajouter `"image": "https://…"` sur le personnage dans `characters.json` : elle passe avant le cache.
+- **Les images** : les adresses déjà trouvées sont dans `artifacts/api-server/src/data/character-images.json` (id → URL), utilisées dès le démarrage ; AniList n'est interrogé (environ 45 s pour tout) que pour les personnages absents de ce fichier. Après un ajout de personnages, régénérer le fichier avec `pnpm --filter @workspace/scripts run fetch-character-images` (réseau requis vers `graphql.anilist.co`), relire le diff et le committer. Si une image est fausse ou manque, ajouter `"image": "https://…"` sur le personnage dans `characters.json` : elle passe avant le cache.
 - **Schéma de base** : les tables sont créées automatiquement, mais un *changement* de schéma se fait à la main avec `db push`. `ensure-schema.ts` doit rester identique à ce que produit Drizzle (mêmes noms de contraintes) ; une colonne ajoutée à une table existante s'y écrit en `ALTER TABLE … ADD COLUMN IF NOT EXISTS`. Vérification : `drizzle-kit push` sur une base créée par `ensureSchema` doit répondre « No changes detected ».
 - **Protocole temps réel** : les événements, leurs payloads, `REACTIONS`, `VERIFIABLE_ATTRIBUTES` et `BotLevel` vivent dans `lib/game-protocol`, importé par le client et le serveur (le serveur est typé `Server<ClientToServerEvents, ServerToClientEvents>`). Un changement de contrat se fait à un seul endroit ; le compilateur signale l’autre côté. **Exception** : l'app mobile (Dart) recopie ce contrat à la main dans `mobile/lib/domain/models/protocol_models.dart`, à modifier en même temps.
 - **Protocole mobile** : l'app ne doit **pas** envoyer d'en-tête `Origin`. Les événements de modération (`report_player`, `block_player`, `set_verified_only`) n'existent que côté serveur et app mobile pour l'instant.
@@ -121,4 +125,4 @@ Jeu en ligne à deux joueurs, en français : chacun choisit en secret un personn
 ## Pour aller plus loin
 
 - [`README.md`](README.md) : présentation et démarrage rapide ; [`CHANGELOG.md`](CHANGELOG.md) : historique des changements (tenir à jour la section « Non publié »).
-- Voir le skill `pnpm-workspace` pour la structure du dépôt et la configuration TypeScript.
+- Dans Replit, voir le skill intégré `pnpm-workspace` (absent de ce dépôt) pour la structure du dépôt et la configuration TypeScript.
