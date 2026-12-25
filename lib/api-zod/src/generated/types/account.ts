@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { DailyChest } from './dailyChest';
 import type { Entitlement } from './entitlement';
 import type { EquippedCosmetics } from './equippedCosmetics';
 
@@ -18,4 +19,5 @@ export interface Account {
   entitlements: Entitlement[];
   inventory: string[];
   equipped: EquippedCosmetics;
+  dailyChest: DailyChest;
 }

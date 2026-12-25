@@ -90,6 +90,8 @@ export async function ensureSchema(pool: Pool): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now(),
       expires_at timestamptz NOT NULL
     );
+    ALTER TABLE ad_offers ADD COLUMN IF NOT EXISTS amount integer;
+    ALTER TABLE ad_offers ADD COLUMN IF NOT EXISTS ref text;
     CREATE INDEX IF NOT EXISTS ad_offers_player_idx ON ad_offers (player_id, created_at);
 
     CREATE TABLE IF NOT EXISTS ad_rewards (

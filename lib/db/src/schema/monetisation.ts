@@ -80,6 +80,10 @@ export const adOffersTable = pgTable(
     playerId: text("player_id").notNull().references(() => playersTable.id),
     adUnit: text("ad_unit").notNull(),
     rewardKey: text("reward_key").notNull(),
+    // Éclats promised (null on rows older than this column: current amount applies).
+    amount: integer("amount"),
+    // double_shards only: the ledger ref of the game being doubled.
+    ref: text("ref"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },

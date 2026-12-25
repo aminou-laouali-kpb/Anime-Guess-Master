@@ -21,6 +21,7 @@ import { TOKEN_RE, payloadOf, readAttribute, readCharacterId, readName, readStri
 import { joinQueue, removeFromQueue } from "./matchmaking";
 import { addToRoom, createRoom, dealBoard, emitRoomJoined, generateCode, opponentOf, snapshotFor } from "./rooms";
 import { askVerified, leaveRoom, makeGuess, selectCharacter, startRematch } from "./rules";
+import { declineExtraLife, pauseForAd, resumeAfterAd, useBotReward } from "./bot-rewards";
 import { blockOpponent, blockedBetween, keepFreeQuestion, opponentBlocked, reportOpponent } from "./safety";
 import { attachSession, endSession, randomId } from "./sessions";
 import { type Engine, type GameSocket, type Player, type Room, emitToPlayer, roomOf } from "./state";
@@ -192,7 +193,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   });
 
   // ── Play against the computer ────────────────────────────────────────────
-  on("play_vs_bot", ({ name, level }) => {
+  on("play_vs_bot", ({ name, level, extraLife }) => {
     if (refuseNewGame()) return;
     const botLevel = BOT_LEVELS.find((l) => l === level) ?? "normal";
     session.name = readName(name);
@@ -201,6 +202,7 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
 
     const room = createRoom(generateCode(ctx), "bot");
     room.botLevel = botLevel;
+    room.extraLifeWanted = extraLife === true;
     ctx.rooms.set(room.code, room);
     addToRoom(ctx, room, session);
     room.players.push({
@@ -462,6 +464,21 @@ export function handleConnection(ctx: Engine, socket: GameSocket): void {
   on("set_verified_only", ({ enabled }) => {
     if (typeof enabled === "boolean") session.verifiedOnly = enabled;
   });
+
+  // ── Rewarded videos against the computer ─────────────────────────────────
+  const withBot = (act: (room: Room, player: Player) => void) => {
+    const current = currentRoomAndPlayer();
+    if (current?.room.mode === "bot") act(current.room, current.player);
+  };
+  on("use_bot_hint", ({ nonce }) => {
+    withBot((room, player) => void useBotReward(ctx, room, player, "hint", nonce));
+  });
+  on("use_bot_extra_life", ({ nonce }) => {
+    withBot((room, player) => void useBotReward(ctx, room, player, "extra_life", nonce));
+  });
+  on("decline_extra_life", () => withBot((room, player) => declineExtraLife(ctx, room, player)));
+  on("bot_ad_pause", () => withBot((room) => pauseForAd(ctx, room)));
+  on("bot_ad_resume", () => withBot((room) => resumeAfterAd(ctx, room)));
 
   // ── Rematch ──────────────────────────────────────────────────────────────
   on("request_rematch", () => {

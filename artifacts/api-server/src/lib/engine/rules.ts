@@ -1,10 +1,12 @@
 import { isIPv4 } from "net";
 import type { GameOverReason, LogEntry, VerifiableAttribute } from "@workspace/game-protocol";
 import { logger } from "../logger";
+import { type GameShards, creditBotGame } from "../monetisation/ledger";
 import { networkKey } from "../rate-limit";
 import { recordGame, statsEnabled } from "../stats";
 import { botReact, cancelBot } from "./bot-driver";
-import { MAX_LIVES, MIN_MOVES_FOR_RANKED_FORFEIT, TIEBREAK_MIN_GAP_MS } from "./config";
+import { canOfferExtraLife } from "./bot-rewards";
+import { EXTRA_LIFE_TIME_MS, MAX_LIVES, MIN_MOVES_FOR_RANKED_FORFEIT, TIEBREAK_MIN_GAP_MS } from "./config";
 import { characterById } from "./casts";
 import { boardOf, dealBoard, opponentOf, publicPlayers } from "./rooms";
 import { type Engine, type Player, type Room, type Session, emitToPlayer, roomOf, socketOf } from "./state";
@@ -43,7 +45,18 @@ export function maybeStartGame(ctx: Engine, room: Room): void {
 
 // Saves the result for stats and tells each player how their rating moved.
 function reportResult(ctx: Engine, room: Room, winner: Player, loser: Player, reason: string, draw = false): void {
-  if (!statsEnabled || room.mode === "bot") return;
+  if (!statsEnabled) return;
+  const sendShards = (player: Player, shards: GameShards | null) => {
+    if (shards) emitToPlayer(ctx, player, "shards_earned", shards);
+  };
+  if (room.mode === "bot") {
+    const human = winner.isBot ? loser : winner;
+    if (movesBy(room, human) === 0) return; // waiting for the clock isn't playing
+    creditBotGame(human.profileToken)
+      .then((shards) => sendShards(human, shards))
+      .catch((err) => logger.error({ err }, "Failed to credit a game against the computer"));
+    return;
+  }
   // Two players on the same network (same IPv4 address or IPv6 /64) could
   // be one person farming wins, and endless rematches between two accounts
   // would farm Elo too. A forfeit only moves the rating once the game was
@@ -74,11 +87,18 @@ function reportResult(ctx: Engine, room: Room, winner: Player, loser: Player, re
     mode: room.mode,
     reason,
     draw,
+    // Leaving earns nothing, and the other player only if the game was played.
+    earnsShards: {
+      winner: !sameDevice && (reason !== "forfeit" || hadRealPlay(room, winner, loser)),
+      loser: !sameDevice && reason !== "forfeit",
+    },
   })
     .then((result) => {
       if (!result) return;
       emitToPlayer(ctx, winner, "rating_update", result.winner);
       emitToPlayer(ctx, loser, "rating_update", result.loser);
+      sendShards(winner, result.shards.winner);
+      sendShards(loser, result.shards.loser);
     })
     .catch((err) => logger.error({ err }, "Failed to record game result"));
 }
@@ -87,6 +107,7 @@ function reportResult(ctx: Engine, room: Room, winner: Player, loser: Player, re
 // the *other* player's character.
 export function endGame(ctx: Engine, room: Room, winnerId: string | null, reason: GameOverReason): void {
   room.phase = "ended";
+  clearAdPause(room);
   room.lastChanceFor = null;
   room.winnerId = winnerId;
   room.gameOverReason = reason;
@@ -118,6 +139,25 @@ export function endGame(ctx: Engine, room: Room, winnerId: string | null, reason
   botReact(ctx, room, winner?.isBot ? "🔥" : "👏", 0.9);
 }
 
+// A player lost their last life. Against the computer, the app may offer to
+// continue: the game then waits for the player's choice.
+export function outOfLives(ctx: Engine, room: Room, loser: Player, opponent: Player, announce: () => void): void {
+  if (!canOfferExtraLife(room, loser)) {
+    endGame(ctx, room, opponent.id, "out_of_lives");
+    return;
+  }
+  room.currentTurnPlayerId = opponent.id;
+  room.extraLifePending = true;
+  announce();
+  emitToPlayer(ctx, loser, "extra_life_offer", { seconds: EXTRA_LIFE_TIME_MS / 1000 });
+  updateTimer(ctx, room);
+}
+
+function clearAdPause(room: Room): void {
+  if (room.adPause) clearTimeout(room.adPause);
+  room.adPause = null;
+}
+
 // Removes the player for good and tells the opponent, whatever the phase.
 export function leaveRoom(ctx: Engine, session: Session): void {
   const room = roomOf(ctx, session);
@@ -131,6 +171,7 @@ export function leaveRoom(ctx: Engine, session: Session): void {
 
   const remaining = room.players[0];
   if (!remaining || remaining.isBot) {
+    clearAdPause(room);
     clearTimer(room);
     cancelBot(room);
     ctx.rooms.delete(room.code);
@@ -251,18 +292,20 @@ export function makeGuess(ctx: Engine, room: Room, player: Player, characterId: 
   room.log.push({ type: "guess", guesserId: player.id, guessedCharacterId: characterId });
   botReact(ctx, room, player.isBot ? "😅" : "😮");
 
+  const announce = () =>
+    ctx.io.to(room.code).emit("wrong_guess", {
+      guesserId: player.id,
+      guessedCharacterId: characterId,
+      lives: player.lives,
+      currentTurnPlayerId: opponent.id,
+    });
   if (player.lives <= 0) {
-    endGame(ctx, room, opponent.id, "out_of_lives");
+    outOfLives(ctx, room, player, opponent, announce);
     return;
   }
 
   room.currentTurnPlayerId = opponent.id;
-  ctx.io.to(room.code).emit("wrong_guess", {
-    guesserId: player.id,
-    guessedCharacterId: characterId,
-    lives: player.lives,
-    currentTurnPlayerId: room.currentTurnPlayerId,
-  });
+  announce();
   updateTimer(ctx, room);
 }
 
@@ -279,6 +322,10 @@ export function startRematch(ctx: Engine, room: Room): void {
   room.lastChanceFor = null;
   room.rematchRequestedBy = null;
   room.currentTurnPlayerId = null;
+  room.extraLifePending = false;
+  room.extraLivesUsed = 0;
+  room.hintsUsed = 0;
+  room.adPauses = 0;
   for (const p of room.players) {
     p.selectedCharacterId = null;
     p.eliminatedIds = [];

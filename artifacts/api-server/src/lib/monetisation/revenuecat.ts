@@ -2,7 +2,8 @@ import { timingSafeEqual, createHash } from "crypto";
 import { loadDb } from "../database";
 import { logger } from "../logger";
 import { grantFor } from "./catalog";
-import { credit, type PlayerRef } from "./wallet";
+import { credit } from "./ledger";
+import type { PlayerRef } from "./wallet";
 
 // RevenueCat webhooks (https://www.revenuecat.com/docs/integrations/webhooks).
 // RevenueCat validates receipts with Apple and Google; this server never

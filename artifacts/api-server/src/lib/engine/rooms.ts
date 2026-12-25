@@ -75,6 +75,13 @@ export function createRoom(code: string, mode: Room["mode"]): Room {
     timerStartedAt: null,
     departed: null,
     freeQuestions: [],
+    extraLifeWanted: false,
+    extraLifePending: false,
+    extraLivesUsed: 0,
+    hintsUsed: 0,
+    rewardInFlight: false,
+    adPause: null,
+    adPauses: 0,
   };
 }
 
@@ -176,6 +183,7 @@ export function snapshotFor(ctx: Engine, room: Room, player: Player): RoomSnapsh
       room.phase === "ended" ? (opponent?.selectedCharacterId ?? null) : null,
     rematchRequestedBy: room.rematchRequestedBy,
     lastChanceFor: room.lastChanceFor,
+    extraLifePending: room.extraLifePending,
     timer: timerPayload(room),
   };
 }

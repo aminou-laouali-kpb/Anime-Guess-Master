@@ -29,3 +29,10 @@ export function hashToken(token: string): string {
 
 // Profile tokens are 24 random bytes, base64url.
 export const PROFILE_TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
+
+// Profiles deleted since the server started: a game still running with their
+// token must not create them again (see recordGame).
+const forgottenTokens = new Set<string>();
+export const forgetToken = (token: string): void => void forgottenTokens.add(hashToken(token));
+export const allowToken = (token: string): void => void forgottenTokens.delete(hashToken(token));
+export const isForgotten = (token: string): boolean => forgottenTokens.has(hashToken(token));

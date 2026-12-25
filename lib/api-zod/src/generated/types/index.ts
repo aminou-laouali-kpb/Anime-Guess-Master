@@ -20,6 +20,8 @@ export * from './character';
 export * from './claimAdRewardRequest';
 export * from './claimAdRewardResult';
 export * from './claimAdRewardResultStatus';
+export * from './dailyChest';
+export * from './dailyChestResult';
 export * from './deletedProfile';
 export * from './entitlement';
 export * from './equippedCosmetics';

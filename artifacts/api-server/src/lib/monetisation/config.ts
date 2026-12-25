@@ -32,6 +32,9 @@ export const REMOTE_CONFIG_DEFAULTS = {
   shards_pvp_loss: 10,
   shards_bot_game: 5,
   shards_bot_daily_cap: 10,
+  shards_pvp_daily_cap: 30,
+  rw_bot_extra_life_per_game: 1,
+  plus_monthly_shards: 150,
 } as const;
 
 export type RemoteConfigKey = keyof typeof REMOTE_CONFIG_DEFAULTS;
@@ -61,13 +64,13 @@ export function remoteConfig(): RemoteConfig {
   return cached.value;
 }
 
-// Rewarded videos the server knows how to credit. Others (double the game's
-// Éclats, hints and extra life against the computer) need engine hooks
-// and are listed in docs/mobile/SERVER_CHANGES.md as next steps.
+// Rewarded videos that credit Éclats. amountKey null: the amount depends on
+// the game being doubled (see createAdOffer).
 export const AD_REWARDS = {
   free_shards: { amountKey: "rw_free_shards_amount", capKey: "rw_free_shards_daily_cap" },
   daily_chest: { amountKey: "rw_daily_chest_amount", capKey: "rw_daily_chest_daily_cap" },
-} as const satisfies Record<string, { amountKey: RemoteConfigKey; capKey: RemoteConfigKey }>;
+  double_shards: { amountKey: null, capKey: "rw_double_daily_cap" },
+} as const satisfies Record<string, { amountKey: RemoteConfigKey | null; capKey: RemoteConfigKey }>;
 
 export type AdRewardKey = keyof typeof AD_REWARDS;
 
@@ -76,7 +79,18 @@ export function isAdRewardKey(v: unknown): v is AdRewardKey {
 }
 
 export function rewardAmount(key: AdRewardKey): number {
-  return remoteConfig()[AD_REWARDS[key].amountKey] as number;
+  const amountKey = AD_REWARDS[key].amountKey;
+  return amountKey ? remoteConfig()[amountKey] : 0;
+}
+
+// Rewarded videos used inside a game against the computer: no Éclats, the
+// engine consumes them (see engine/bot-rewards.ts). Capped per game there,
+// and by the total daily cap here.
+export const GAME_REWARDS = ["bot_hint", "bot_extra_life"] as const;
+export type GameRewardKey = (typeof GAME_REWARDS)[number];
+
+export function isGameRewardKey(v: unknown): v is GameRewardKey {
+  return GAME_REWARDS.some((k) => k === v);
 }
 
 export function rewardDailyCap(key: AdRewardKey): number {

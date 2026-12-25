@@ -206,6 +206,33 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /me/daily-chest:
+    post:
+      operationId: openDailyChest
+      tags: [account]
+      summary: Open today's free chest
+      security:
+        - profileToken: []
+      responses:
+        "200":
+          description: Chest opened
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyChestResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UnknownProfile"
+        "409":
+          description: Already opened today (`already_opened`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /me/ad-offers:
     post:
       operationId: createAdOffer
@@ -228,7 +255,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/AdOffer"
         "400":
-          description: Unknown reward
+          description: Unknown reward (`unknown_reward`) or game to double (`unknown_game`)
           content:
             application/json:
               schema:
@@ -237,6 +264,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/UnknownProfile"
+        "409":
+          description: This game's Éclats were already doubled (`already_doubled`)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
           description: Daily cap reached (`daily_cap_reached`) or too many offers (`too_many_offers`)
           content:
@@ -703,7 +736,7 @@ components:
 
     Account:
       type: object
-      required: [playerId, name, shardsBalance, noAds, entitlements, inventory, equipped]
+      required: [playerId, name, shardsBalance, noAds, entitlements, inventory, equipped, dailyChest]
       properties:
         playerId: { type: string }
         name: { type: string }
@@ -722,6 +755,24 @@ components:
           items: { type: string }
         equipped:
           $ref: "#/components/schemas/EquippedCosmetics"
+        dailyChest:
+          $ref: "#/components/schemas/DailyChest"
+
+    DailyChest:
+      type: object
+      required: [available, streakDay, reward]
+      properties:
+        available: { type: boolean, description: False once opened today (day starting at midnight in Paris) }
+        streakDay: { type: number, description: Position of today's chest in the 7-day cycle (1-7) }
+        reward: { type: number }
+
+    DailyChestResult:
+      type: object
+      required: [reward, streakDay, shardsBalance]
+      properties:
+        reward: { type: number }
+        streakDay: { type: number }
+        shardsBalance: { type: number }
 
     SyncPurchasesResult:
       type: object
@@ -741,7 +792,10 @@ components:
           description: Internal placement name, e.g. rw_free_shards
         rewardKey:
           type: string
-          enum: [free_shards, daily_chest]
+          enum: [free_shards, daily_chest, double_shards, bot_hint, bot_extra_life]
+        gameRef:
+          type: string
+          description: Required with double_shards, from the shards_earned socket event
 
     AdOffer:
       type: object

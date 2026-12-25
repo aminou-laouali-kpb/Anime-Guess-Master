@@ -1,8 +1,15 @@
 import { logger } from "../logger";
 import { driveBot } from "./bot-driver";
-import { ANSWER_TIME_MS, DISCONNECT_BUDGET_MS, RECONNECT_GRACE_MS, SELECTION_TIME_MS, TURN_TIME_MS } from "./config";
+import {
+  ANSWER_TIME_MS,
+  DISCONNECT_BUDGET_MS,
+  EXTRA_LIFE_TIME_MS,
+  RECONNECT_GRACE_MS,
+  SELECTION_TIME_MS,
+  TURN_TIME_MS,
+} from "./config";
 import { opponentOf, pickRandomCharacterId, timerPayload } from "./rooms";
-import { endGame, maybeStartGame } from "./rules";
+import { endGame, maybeStartGame, outOfLives } from "./rules";
 import { type Engine, type Player, type Room, emitToPlayer, isPlayerConnected } from "./state";
 
 // Selection/turn/answer clocks, and the disconnection budget that keeps a
@@ -34,10 +41,13 @@ export function updateTimer(ctx: Engine, room: Room): void {
   let duration = 0;
   let actingPlayerId: string | null = null;
 
-  const everyoneHere = room.players.length === 2 && room.players.every((p) => isPlayerConnected(ctx, p));
+  const everyoneHere = !room.adPause && room.players.length === 2 && room.players.every((p) => isPlayerConnected(ctx, p));
   if (everyoneHere && room.phase === "selection") {
     key = `selection:${room.characterIds[0]}`; // unique per board (rematches)
     duration = SELECTION_TIME_MS;
+  } else if (everyoneHere && room.phase === "playing" && room.extraLifePending) {
+    key = `extra-life:${room.log.length}`;
+    duration = EXTRA_LIFE_TIME_MS;
   } else if (everyoneHere && room.phase === "playing" && room.pendingQuestion) {
     actingPlayerId = room.players.find((p) => p.id !== room.pendingAskerId)?.id ?? null;
     key = `answer:${actingPlayerId}:${room.log.length}`;
@@ -103,6 +113,13 @@ function onTimeout(ctx: Engine, room: Room): void {
 
   if (room.phase !== "playing") return;
 
+  // No video watched in time: the last life lost ends the game after all.
+  if (room.extraLifePending) {
+    room.extraLifePending = false;
+    endGame(ctx, room, room.players.find((p) => p.isBot)?.id ?? null, "out_of_lives");
+    return;
+  }
+
   // Out of time on the last-chance guess: the first player's win stands.
   if (room.lastChanceFor && room.firstPlayerId) {
     endGame(ctx, room, room.firstPlayerId, "correct_guess");
@@ -123,17 +140,18 @@ function onTimeout(ctx: Engine, room: Room): void {
   room.currentTurnPlayerId = opponent.id;
   room.log.push({ type: "timeout", playerId: staller.id });
 
+  const announce = () =>
+    ctx.io.to(room.code).emit("turn_timeout", {
+      playerId: staller.id,
+      lives: staller.lives,
+      currentTurnPlayerId: opponent.id,
+      while: answering ? "answering" : "playing",
+    });
   if (staller.lives <= 0) {
-    endGame(ctx, room, opponent.id, "out_of_lives");
+    outOfLives(ctx, room, staller, opponent, announce);
     return;
   }
-
-  ctx.io.to(room.code).emit("turn_timeout", {
-    playerId: staller.id,
-    lives: staller.lives,
-    currentTurnPlayerId: room.currentTurnPlayerId,
-    while: answering ? "answering" : "playing",
-  });
+  announce();
   updateTimer(ctx, room);
 }
 

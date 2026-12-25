@@ -320,7 +320,7 @@ describe.skipIf(!hasDatabase)("monetisation (Postgres)", () => {
       expect((await offer(token)).body).toEqual({ error: "daily_cap_reached" });
       expect((await offer(token, "daily_chest")).status).toBe(201); // other reward, own cap (1)
       expect((await offer(token, "daily_chest")).status).toBe(429);
-      expect((await offer(token, "bot_hint")).body).toEqual({ error: "unknown_reward" });
+      expect((await offer(token, "nope")).body).toEqual({ error: "unknown_reward" });
     });
   });
 

@@ -104,6 +104,13 @@ export interface TimerPayload {
   msLeft: number | null;
 }
 
+export interface BotRewardPayload {
+  kind: "hint" | "extra_life";
+  status: "granted" | "pending" | "refused";
+  eliminatedIds?: string[]; // hint: characters that aren't the computer's
+  lives?: number; // extra_life
+}
+
 export interface RoomSnapshot {
   code: string;
   phase: RoomPhase;
@@ -125,6 +132,8 @@ export interface RoomSnapshot {
   // Set after the first player found the character: this player gets one
   // final guess to even things out (and ask nothing more).
   lastChanceFor: string | null;
+  // Against the computer: waiting for the player to continue or give up.
+  extraLifePending: boolean;
   timer: TimerPayload;
 }
 
@@ -164,7 +173,8 @@ export interface RoomStartPayload {
 export interface ClientToServerEvents {
   join_lobby: (payload: { name: string }) => void;
   create_room: (payload: { name: string }) => void;
-  play_vs_bot: (payload: { name: string; level: BotLevel }) => void;
+  // extraLife: this client can handle extra_life_offer (rewarded videos).
+  play_vs_bot: (payload: { name: string; level: BotLevel; extraLife?: boolean }) => void;
   join_room: (payload: { code: string; name: string }) => void;
   leave_room: () => void;
   select_character: (payload: { characterId: string }) => void;
@@ -183,6 +193,13 @@ export interface ClientToServerEvents {
   report_player: (payload: { reason: ReportReason }) => void;
   block_player: () => void;
   set_verified_only: (payload: { enabled: boolean }) => void;
+  // Games against the computer only. The nonce comes from POST /me/ad-offers.
+  use_bot_hint: (payload: { nonce: string }) => void;
+  use_bot_extra_life: (payload: { nonce: string }) => void;
+  decline_extra_life: () => void;
+  // Stops the clocks while a rewarded video plays (60 s at most, twice a game).
+  bot_ad_pause: () => void;
+  bot_ad_resume: () => void;
 }
 
 export interface ServerToClientEvents {
@@ -233,5 +250,12 @@ export interface ServerToClientEvents {
   player_reported: (payload: { ok: boolean }) => void;
   // The client keeps the key and sends it back in the handshake (`blocked`).
   player_blocked: (payload: { blockKey: string; name: string }) => void;
+  // Éclats credited for the finished game; gameRef lets the app double them.
+  shards_earned: (payload: { gameRef: string; amount: number; shardsBalance: number }) => void;
+  // Last life lost against the computer: the game waits this long for the
+  // player to continue (use_bot_extra_life) or give up (decline_extra_life).
+  extra_life_offer: (payload: { seconds: number }) => void;
+  // "pending": AdMob hasn't confirmed the video yet, ask again in 2-3 s.
+  bot_reward: (payload: BotRewardPayload) => void;
   error: (payload: { message: string }) => void;
 }

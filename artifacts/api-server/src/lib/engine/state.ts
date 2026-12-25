@@ -82,6 +82,14 @@ export interface Room {
   // Free questions sent in this room, kept across rematches, timeouts and
   // departures: the evidence joined to a report (see safety.ts).
   freeQuestions: { askerId: string; question: string }[];
+  // Rewarded videos against the computer (see bot-rewards.ts).
+  extraLifeWanted: boolean; // the client can show the offer
+  extraLifePending: boolean; // last life lost, waiting for the player's choice
+  extraLivesUsed: number;
+  hintsUsed: number;
+  rewardInFlight: boolean;
+  adPause: NodeJS.Timeout | null; // clocks stopped while a video plays
+  adPauses: number;
 }
 
 // A session outlives a single socket so a player can reload the page or lose

@@ -1,16 +1,21 @@
 import { randomBytes } from "crypto";
-import { hashToken, loadDb } from "../database";
+import { allowToken, forgetToken, hashToken, loadDb } from "../database";
 import { logger } from "../logger";
 import { newProfileToken } from "../stats";
 import { CATALOG_BY_ID, type CosmeticSlot, NO_ADS_ENTITLEMENTS } from "./catalog";
 import {
   AD_OFFER_TTL_MS,
+  GAME_REWARDS,
   type AdRewardKey,
+  type GameRewardKey,
   isAdRewardKey,
+  isGameRewardKey,
   remoteConfig,
   rewardAmount,
   rewardDailyCap,
 } from "./config";
+import { creditPlusMonthly, dailyChest } from "./daily";
+import { type Db, GAME_REASONS, credit, ledgerRef } from "./ledger";
 
 // Accounts, Éclats wallet, entitlements, inventory and ad rewards. Only
 // called when DATABASE_URL is set (routes answer 503 otherwise).
@@ -19,9 +24,6 @@ import {
 //  - players.shards_balance always equals the sum of the player's ledger
 //    rows: both are written in the same transaction, by credit() only.
 //  - Every credit has a unique (reason, ref): replaying an event is a no-op.
-
-type Db = Awaited<ReturnType<typeof loadDb>>;
-type Tx = Parameters<Parameters<Db["db"]["transaction"]>[0]>[0];
 
 export interface PlayerRef {
   id: string;
@@ -49,6 +51,7 @@ export async function registerPlayer(
   const { db, playersTable } = await loadDb();
   const { sql } = await import("drizzle-orm");
   const token = profileToken ?? newProfileToken();
+  allowToken(token); // the player explicitly starts again after a deletion
   const [row] = await db
     .insert(playersTable)
     .values({ id: randomBytes(9).toString("base64url"), tokenHash: hashToken(token), name: name ?? "Joueur" })
@@ -72,33 +75,6 @@ export async function registerPlayer(
   };
 }
 
-/**
- * Adds a ledger row and updates the balance, once per (reason, ref).
- * Returns false when this (reason, ref) was already applied.
- */
-export async function credit(
-  tx: Tx,
-  m: Db,
-  playerId: string,
-  delta: number,
-  reason: string,
-  ref: string,
-): Promise<boolean> {
-  const { sql, eq } = await import("drizzle-orm");
-  const inserted = await tx
-    .insert(m.walletLedgerTable)
-    .values({ playerId, delta, reason, ref })
-    .onConflictDoNothing()
-    .returning({ id: m.walletLedgerTable.id });
-  if (inserted.length === 0) return false;
-  await tx
-    .update(m.playersTable)
-    .set({ shardsBalance: sql`${m.playersTable.shardsBalance} + ${delta}` })
-    .where(eq(m.playersTable.id, playerId));
-  logger.info({ playerId, delta, reason }, "Éclats ledger entry");
-  return true;
-}
-
 // ── Account summary ───────────────────────────────────────────────────────────
 
 export async function getAccount(player: PlayerRef) {
@@ -109,6 +85,7 @@ export async function getAccount(player: PlayerRef) {
   // Rewards verified by AdMob but never claimed (app closed, network lost):
   // credited now, so a watched video is never lost.
   await settlePendingAdRewards(player.id);
+  await creditPlusMonthly(m, player.id);
 
   const [balanceRow] = await db
     .select({ shardsBalance: playersTable.shardsBalance })
@@ -144,6 +121,7 @@ export async function getAccount(player: PlayerRef) {
     })),
     inventory: inventory.map((i) => i.itemId).sort(),
     equipped: Object.fromEntries(equipped.map((e) => [e.slot, e.itemId])) as Partial<Record<CosmeticSlot, string>>,
+    dailyChest: await dailyChest(player.id),
   };
 }
 
@@ -213,18 +191,37 @@ export async function equipItem(
 // ── Rewarded videos ───────────────────────────────────────────────────────────
 
 export type OfferResult =
-  | { ok: true; nonce: string; rewardKey: AdRewardKey; amount: number; expiresAt: string }
-  | { ok: false; error: "unknown_reward" | "daily_cap_reached" | "too_many_offers" };
+  | { ok: true; nonce: string; rewardKey: AdRewardKey | GameRewardKey; amount: number; expiresAt: string }
+  | { ok: false; error: "unknown_reward" | "unknown_game" | "already_doubled" | "daily_cap_reached" | "too_many_offers" };
 
 /**
  * Issues a nonce for one rewarded video. Caps are checked HERE, counting
  * rewards already verified plus offers still open, so that every video the
  * player is allowed to start can be credited afterwards.
  */
-export async function createAdOffer(player: PlayerRef, adUnit: string, rewardKey: unknown): Promise<OfferResult> {
-  if (!isAdRewardKey(rewardKey)) return { ok: false, error: "unknown_reward" };
+export async function createAdOffer(
+  player: PlayerRef,
+  adUnit: string,
+  rewardKey: unknown,
+  gameRef?: unknown, // double_shards only
+): Promise<OfferResult> {
+  if (!isAdRewardKey(rewardKey) && !isGameRewardKey(rewardKey)) return { ok: false, error: "unknown_reward" };
   const { pool } = await loadDb();
-  const cap = rewardDailyCap(rewardKey);
+  let amount = isAdRewardKey(rewardKey) ? rewardAmount(rewardKey) : 0;
+  let ref: string | null = null;
+  if (rewardKey === "double_shards") {
+    ref = ledgerRef(typeof gameRef === "string" ? gameRef.slice(0, 64) : "", player.id);
+    const { rows } = await pool.query<{ delta: number; doubled: boolean }>(
+      `SELECT l.delta, EXISTS (SELECT 1 FROM wallet_ledger d WHERE d.reason = 'ad_double_shards' AND d.ref = l.ref) AS doubled
+         FROM wallet_ledger l
+        WHERE l.player_id = $1 AND l.ref = $2 AND l.reason = ANY($3) AND l.created_at > now() - interval '1 hour'`,
+      [player.id, ref, GAME_REASONS],
+    );
+    if (!rows[0]) return { ok: false, error: "unknown_game" };
+    if (rows[0].doubled) return { ok: false, error: "already_doubled" };
+    amount = rows[0].delta;
+  }
+  const cap = isAdRewardKey(rewardKey) ? rewardDailyCap(rewardKey) : Infinity;
   const totalCap = remoteConfig().rw_total_daily_cap;
 
   const { rows } = await pool.query<{ key_used: string; total_used: string; offers_today: string }>(
@@ -248,8 +245,8 @@ export async function createAdOffer(player: PlayerRef, adUnit: string, rewardKey
   const nonce = randomBytes(16).toString("base64url");
   const expiresAt = new Date(Date.now() + AD_OFFER_TTL_MS);
   const m = await loadDb();
-  await m.db.insert(m.adOffersTable).values({ nonce, playerId: player.id, adUnit: adUnit.slice(0, 100), rewardKey, expiresAt });
-  return { ok: true, nonce, rewardKey, amount: rewardAmount(rewardKey), expiresAt: expiresAt.toISOString() };
+  await m.db.insert(m.adOffersTable).values({ nonce, playerId: player.id, adUnit: adUnit.slice(0, 100), rewardKey, amount, ref, expiresAt });
+  return { ok: true, nonce, rewardKey, amount, expiresAt: expiresAt.toISOString() };
 }
 
 export type SsvRecordResult = "recorded" | "duplicate" | "unknown_offer" | "user_mismatch" | "expired_offer" | "missing_fields";
@@ -290,8 +287,37 @@ export type ClaimResult =
   | { status: "pending" }
   | { status: "unknown_offer" };
 
-async function consumeReward(m: Db, playerId: string, nonce: string): Promise<number | null> {
+const offeredAmount = (key: string, offer: { amount: number | null } | undefined): number =>
+  offer?.amount ?? (isAdRewardKey(key) ? rewardAmount(key) : 0);
+
+/** Uses up a video watched for a hint or an extra life (engine/bot-rewards.ts). */
+export async function consumeGameReward(
+  profileToken: string,
+  nonce: string,
+  key: GameRewardKey,
+): Promise<"granted" | "pending" | "refused"> {
+  const player = await findPlayer(profileToken);
+  if (!player) return "refused";
+  const m = await loadDb();
   const { eq, and, isNull, sql } = await import("drizzle-orm");
+  const mine = and(eq(m.adRewardsTable.nonce, nonce), eq(m.adRewardsTable.playerId, player.id), eq(m.adRewardsTable.rewardKey, key));
+  const used = await m.db
+    .update(m.adRewardsTable)
+    .set({ consumedAt: sql`now()` })
+    .where(and(mine, isNull(m.adRewardsTable.consumedAt)))
+    .returning({ nonce: m.adRewardsTable.nonce });
+  if (used.length > 0) return "granted";
+  if ((await m.db.select({ nonce: m.adRewardsTable.nonce }).from(m.adRewardsTable).where(mine)).length > 0) return "refused";
+  // Not verified by AdMob yet: worth asking again while the offer is alive.
+  const [offer] = await m.db
+    .select()
+    .from(m.adOffersTable)
+    .where(and(eq(m.adOffersTable.nonce, nonce), eq(m.adOffersTable.playerId, player.id), eq(m.adOffersTable.rewardKey, key)));
+  return offer && offer.expiresAt.getTime() + SSV_GRACE_MS > Date.now() ? "pending" : "refused";
+}
+
+async function consumeReward(m: Db, playerId: string, nonce: string): Promise<number | null> {
+  const { eq, and, isNull, notInArray, sql } = await import("drizzle-orm");
   return m.db.transaction(async (tx) => {
     const [reward] = await tx
       .update(m.adRewardsTable)
@@ -301,14 +327,16 @@ async function consumeReward(m: Db, playerId: string, nonce: string): Promise<nu
           eq(m.adRewardsTable.nonce, nonce),
           eq(m.adRewardsTable.playerId, playerId),
           isNull(m.adRewardsTable.consumedAt),
+          notInArray(m.adRewardsTable.rewardKey, [...GAME_REWARDS]),
         ),
       )
       .returning();
     if (!reward) return null;
-    const key = reward.rewardKey;
-    const amount = isAdRewardKey(key) ? rewardAmount(key) : 0;
-    if (amount > 0) await credit(tx, m, playerId, amount, `ad_${key}`, reward.transactionId);
-    return amount;
+    const [offer] = await tx.select().from(m.adOffersTable).where(eq(m.adOffersTable.nonce, nonce));
+    const amount = offeredAmount(reward.rewardKey, offer);
+    // Doubling is unique per game, whatever the number of videos.
+    const credited = amount > 0 && (await credit(tx, m, playerId, amount, `ad_${reward.rewardKey}`, offer?.ref ?? reward.transactionId));
+    return credited ? amount : 0;
   });
 }
 
@@ -330,25 +358,25 @@ export async function claimAdReward(player: PlayerRef, nonce: string): Promise<C
     .select()
     .from(m.adRewardsTable)
     .where(and(eq(m.adRewardsTable.nonce, nonce), eq(m.adRewardsTable.playerId, player.id)));
-  if (reward) {
-    const key = reward.rewardKey;
-    return { status: "already_claimed", amount: isAdRewardKey(key) ? rewardAmount(key) : 0, shardsBalance: await balance() };
-  }
   const [offer] = await m.db
     .select()
     .from(m.adOffersTable)
     .where(and(eq(m.adOffersTable.nonce, nonce), eq(m.adOffersTable.playerId, player.id)));
+  if (offer && isGameRewardKey(offer.rewardKey)) return { status: "unknown_offer" }; // used in the game, not claimed
+  if (reward) {
+    return { status: "already_claimed", amount: offeredAmount(reward.rewardKey, offer), shardsBalance: await balance() };
+  }
   if (offer && offer.expiresAt.getTime() + SSV_GRACE_MS > Date.now()) return { status: "pending" };
   return { status: "unknown_offer" };
 }
 
 async function settlePendingAdRewards(playerId: string): Promise<void> {
   const m = await loadDb();
-  const { eq, and, isNull } = await import("drizzle-orm");
+  const { eq, and, isNull, notInArray } = await import("drizzle-orm");
   const pending = await m.db
     .select({ nonce: m.adRewardsTable.nonce })
     .from(m.adRewardsTable)
-    .where(and(eq(m.adRewardsTable.playerId, playerId), isNull(m.adRewardsTable.consumedAt)));
+    .where(and(eq(m.adRewardsTable.playerId, playerId), isNull(m.adRewardsTable.consumedAt), notInArray(m.adRewardsTable.rewardKey, [...GAME_REWARDS])));
   for (const { nonce } of pending) await consumeReward(m, playerId, nonce);
 }
 
@@ -359,7 +387,9 @@ async function settlePendingAdRewards(playerId: string): Promise<void> {
  * because finished games refer to it; purchases are kept (no personal data,
  * needed for accounting and refunds) but no longer lead back to anyone.
  */
-export async function deleteAccount(playerId: string): Promise<void> {
+export async function deleteAccount(playerId: string, profileToken: string): Promise<void> {
+  // A game still running with this token must not bring the profile back.
+  forgetToken(profileToken);
   const m = await loadDb();
   const { eq, sql } = await import("drizzle-orm");
   await m.db.transaction(async (tx) => {

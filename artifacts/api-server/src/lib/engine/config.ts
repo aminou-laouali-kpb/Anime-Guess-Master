@@ -46,4 +46,11 @@ export const MAX_KEPT_FREE_QUESTIONS = 60;
 // in a rage-quit, but it makes "queue, meet my own alt, quit" farming slow.
 export const MIN_MOVES_FOR_RANKED_FORFEIT = 2;
 
+// Rewarded videos against the computer (see bot-rewards.ts).
+export const HINT_SIZE = 3;
+export const AD_PAUSE_MS = 60_000 * TIME_SCALE;
+export const MAX_AD_PAUSES = 2;
+// Time to watch a video after losing the last life, before the game ends.
+export const EXTRA_LIFE_TIME_MS = 90_000 * TIME_SCALE;
+
 export const SHUTDOWN_MESSAGE = "Le serveur redémarre, la partie va être interrompue.";

@@ -174,6 +174,14 @@ export interface EquippedCosmetics {
   board?: string;
 }
 
+export interface DailyChest {
+  /** False once opened today (day starting at midnight in Paris) */
+  available: boolean;
+  /** Position of today's chest in the 7-day cycle (1-7) */
+  streakDay: number;
+  reward: number;
+}
+
 export interface Account {
   playerId: string;
   name: string;
@@ -184,6 +192,13 @@ export interface Account {
   entitlements: Entitlement[];
   inventory: string[];
   equipped: EquippedCosmetics;
+  dailyChest: DailyChest;
+}
+
+export interface DailyChestResult {
+  reward: number;
+  streakDay: number;
+  shardsBalance: number;
 }
 
 export interface SyncPurchasesResult {
@@ -198,12 +213,17 @@ export type AdOfferRequestRewardKey = typeof AdOfferRequestRewardKey[keyof typeo
 export const AdOfferRequestRewardKey = {
   free_shards: 'free_shards',
   daily_chest: 'daily_chest',
+  double_shards: 'double_shards',
+  bot_hint: 'bot_hint',
+  bot_extra_life: 'bot_extra_life',
 } as const;
 
 export interface AdOfferRequest {
   /** Internal placement name, e.g. rw_free_shards */
   adUnit: string;
   rewardKey: AdOfferRequestRewardKey;
+  /** Required with double_shards, from the shards_earned socket event */
+  gameRef?: string;
 }
 
 export type AdOfferSsv = {

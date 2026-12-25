@@ -29,6 +29,7 @@ import type {
   Character,
   ClaimAdRewardRequest,
   ClaimAdRewardResult,
+  DailyChestResult,
   DeletedProfile,
   EquipRequest,
   ErrorResponse,
@@ -764,6 +765,77 @@ export const useSyncPurchases = <TError = ErrorType<UnauthorizedResponse | Unkno
         TContext
       > => {
       return useMutation(getSyncPurchasesMutationOptions(options));
+    }
+
+export const getOpenDailyChestUrl = () => {
+
+
+
+
+  return `/api/me/daily-chest`
+}
+
+/**
+ * @summary Open today's free chest
+ */
+export const openDailyChest = async ( options?: Parameters<typeof customFetch>[1]): Promise<DailyChestResult> => {
+
+  return customFetch<DailyChestResult>(getOpenDailyChestUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getOpenDailyChestMutationOptions = <TError = ErrorType<UnauthorizedResponse | UnknownProfileResponse | ErrorResponse | UnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof openDailyChest>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof openDailyChest>>, TError,void, TContext> => {
+
+const mutationKey = ['openDailyChest'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof openDailyChest>>, void> = () => {
+
+
+          return  openDailyChest(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type OpenDailyChestMutationResult = NonNullable<Awaited<ReturnType<typeof openDailyChest>>>
+
+    export type OpenDailyChestMutationError = ErrorType<UnauthorizedResponse | UnknownProfileResponse | ErrorResponse | UnavailableResponse>
+
+    /**
+ * @summary Open today's free chest
+ */
+export const useOpenDailyChest = <TError = ErrorType<UnauthorizedResponse | UnknownProfileResponse | ErrorResponse | UnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof openDailyChest>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof openDailyChest>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getOpenDailyChestMutationOptions(options));
     }
 
 export const getCreateAdOfferUrl = () => {

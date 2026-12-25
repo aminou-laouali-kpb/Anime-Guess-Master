@@ -155,6 +155,11 @@ export const GetMyAccountResponse = zod.object({
   "reaction_pack": zod.string().optional(),
   "victory_fx": zod.string().optional(),
   "board": zod.string().optional()
+}),
+  "dailyChest": zod.object({
+  "available": zod.boolean().describe('False once opened today (day starting at midnight in Paris)'),
+  "streakDay": zod.number().describe('Position of today\'s chest in the 7-day cycle (1-7)'),
+  "reward": zod.number()
 })
 })
 
@@ -183,8 +188,23 @@ export const SyncPurchasesResponse = zod.object({
   "reaction_pack": zod.string().optional(),
   "victory_fx": zod.string().optional(),
   "board": zod.string().optional()
+}),
+  "dailyChest": zod.object({
+  "available": zod.boolean().describe('False once opened today (day starting at midnight in Paris)'),
+  "streakDay": zod.number().describe('Position of today\'s chest in the 7-day cycle (1-7)'),
+  "reward": zod.number()
 })
 })
+})
+
+
+/**
+ * @summary Open today's free chest
+ */
+export const OpenDailyChestResponse = zod.object({
+  "reward": zod.number(),
+  "streakDay": zod.number(),
+  "shardsBalance": zod.number()
 })
 
 
@@ -194,7 +214,8 @@ export const SyncPurchasesResponse = zod.object({
  */
 export const CreateAdOfferBody = zod.object({
   "adUnit": zod.string().describe('Internal placement name, e.g. rw_free_shards'),
-  "rewardKey": zod.enum(['free_shards', 'daily_chest'])
+  "rewardKey": zod.enum(['free_shards', 'daily_chest', 'double_shards', 'bot_hint', 'bot_extra_life']),
+  "gameRef": zod.string().optional().describe('Required with double_shards, from the shards_earned socket event')
 })
 
 export const CreateAdOfferResponse = zod.object({
@@ -262,6 +283,11 @@ export const EquipItemResponse = zod.object({
   "reaction_pack": zod.string().optional(),
   "victory_fx": zod.string().optional(),
   "board": zod.string().optional()
+}),
+  "dailyChest": zod.object({
+  "available": zod.boolean().describe('False once opened today (day starting at midnight in Paris)'),
+  "streakDay": zod.number().describe('Position of today\'s chest in the 7-day cycle (1-7)'),
+  "reward": zod.number()
 })
 })
 

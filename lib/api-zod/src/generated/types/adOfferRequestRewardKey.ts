@@ -12,4 +12,7 @@ export type AdOfferRequestRewardKey = typeof AdOfferRequestRewardKey[keyof typeo
 export const AdOfferRequestRewardKey = {
   free_shards: 'free_shards',
   daily_chest: 'daily_chest',
+  double_shards: 'double_shards',
+  bot_hint: 'bot_hint',
+  bot_extra_life: 'bot_extra_life',
 } as const;

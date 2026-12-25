@@ -16,6 +16,7 @@ import {
   getAccount,
   registerPlayer,
 } from "../lib/monetisation/wallet";
+import { openDailyChest } from "../lib/monetisation/daily";
 import { syncFromRevenueCat } from "../lib/monetisation/revenuecat";
 
 // Per-profile endpoints for the mobile app. Authentication: the secret
@@ -98,14 +99,27 @@ router.post("/me/sync-purchases", async (req, res): Promise<void> => {
   }
 });
 
+router.post("/me/daily-chest", async (req, res): Promise<void> => {
+  try {
+    const auth = await authenticate(req, res);
+    if (!auth) return;
+    const result = await openDailyChest(auth.player.id);
+    if (!result) res.status(409).json({ error: "already_opened" });
+    else res.json(result);
+  } catch (err) {
+    fail(res, err, "Failed to open the daily chest");
+  }
+});
+
 router.post("/me/ad-offers", async (req, res): Promise<void> => {
   try {
     const auth = await authenticate(req, res);
     if (!auth) return;
     const adUnit = typeof body(req)["adUnit"] === "string" ? (body(req)["adUnit"] as string) : "";
-    const result = await createAdOffer(auth.player, adUnit, body(req)["rewardKey"]);
+    const result = await createAdOffer(auth.player, adUnit, body(req)["rewardKey"], body(req)["gameRef"]);
     if (!result.ok) {
-      res.status(result.error === "unknown_reward" ? 400 : 429).json({ error: result.error });
+      const status = { unknown_reward: 400, unknown_game: 400, already_doubled: 409, daily_cap_reached: 429, too_many_offers: 429 }[result.error];
+      res.status(status).json({ error: result.error });
       return;
     }
     res.status(201).json({
@@ -185,7 +199,7 @@ router.delete("/me", async (req, res): Promise<void> => {
   try {
     const auth = await authenticate(req, res);
     if (!auth) return;
-    await deleteAccount(auth.player.id);
+    await deleteAccount(auth.player.id, auth.token);
     invalidateLeaderboard();
     res.json({ deleted: true });
   } catch (err) {

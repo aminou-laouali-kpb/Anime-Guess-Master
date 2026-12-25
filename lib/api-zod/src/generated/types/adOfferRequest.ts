@@ -11,4 +11,6 @@ export interface AdOfferRequest {
   /** Internal placement name, e.g. rw_free_shards */
   adUnit: string;
   rewardKey: AdOfferRequestRewardKey;
+  /** Required with double_shards, from the shards_earned socket event */
+  gameRef?: string;
 }

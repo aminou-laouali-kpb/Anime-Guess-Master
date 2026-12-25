@@ -1,7 +1,8 @@
 import { randomBytes } from "crypto";
 import { logger } from "./logger";
-import { databaseEnabled, hashToken, loadDb } from "./database";
+import { databaseEnabled, hashToken, isForgotten, loadDb } from "./database";
 import { rankingLimits } from "./limits";
+import { type GameShards, creditPvpGame } from "./monetisation/ledger";
 
 // Player statistics and the leaderboard, stored in Postgres. Everything here
 // is optional: without DATABASE_URL the game runs exactly as before and the
@@ -143,9 +144,12 @@ export async function recordGame(params: {
   mode: "quick" | "private";
   reason: string;
   draw?: boolean;
-}): Promise<{ winner: RatingUpdate; loser: RatingUpdate } | null> {
+  // Who earns Éclats for this game (nobody by default).
+  earnsShards?: { winner: boolean; loser: boolean };
+}): Promise<{ winner: RatingUpdate; loser: RatingUpdate; shards: { winner: GameShards | null; loser: GameShards | null } } | null> {
   if (!statsEnabled) return null;
-  const { db, playersTable, gamesTable } = await loadDb();
+  const m = await loadDb();
+  const { db, playersTable, gamesTable } = m;
   const { sql, eq, and, or, gt, count } = await import("drizzle-orm");
   const sharedNetwork = params.sharedNetwork ?? false;
 
@@ -153,13 +157,16 @@ export async function recordGame(params: {
     // Creates the profile on its first finished game; the upsert also locks
     // the row so concurrent results for the same player apply one by one.
     const upsert = async (p: Participant) => {
+      const deleted = isForgotten(p.profileToken);
       const [row] = await tx
         .insert(playersTable)
         .values({
           id: randomBytes(9).toString("base64url"),
-          tokenHash: hashToken(p.profileToken),
-          name: p.name,
           rating: START_RATING,
+          // Account deleted during the game: the result keeps an anonymous player.
+          ...(deleted
+            ? { tokenHash: `deleted:${randomBytes(16).toString("hex")}`, name: "Joueur supprimé", deletedAt: new Date() }
+            : { tokenHash: hashToken(p.profileToken), name: p.name }),
         })
         .onConflictDoUpdate({
           target: playersTable.tokenHash,
@@ -260,7 +267,7 @@ export async function recordGame(params: {
         .where(eq(playersTable.id, loser.id));
     }
 
-    await tx.insert(gamesTable).values({
+    const [game] = await tx.insert(gamesTable).values({
       mode: params.mode,
       ranked,
       reason: params.reason,
@@ -269,12 +276,21 @@ export async function recordGame(params: {
       // The (first) player's change; the other's may differ (own K, floor).
       ratingChange: changes.winner,
       sharedNetwork,
-    });
+    }).returning({ id: gamesTable.id });
+
+    const earns = winner.id !== loser.id ? params.earnsShards : undefined;
+    const gameRef = `game-${game!.id}`;
+    // A draw: both found the character, both get the winner's share.
+    const shards = {
+      winner: earns?.winner && !winner.deletedAt ? await creditPvpGame(tx, m, winner, gameRef, true) : null,
+      loser: earns?.loser && !loser.deletedAt ? await creditPvpGame(tx, m, loser, gameRef, draw) : null,
+    };
 
     leaderboardCache = null;
     return {
       winner: { ranked, rating: winnerRating, delta: changes.winner },
       loser: { ranked, rating: loserRating, delta: changes.loser },
+      shards,
     };
   });
 }
