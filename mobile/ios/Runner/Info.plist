@@ -46,6 +46,9 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<!-- Aucune mesure publicitaire avant l'écran d'âge et le consentement. -->
+	<key>GADDelayAppMeasurementInit</key>
+	<true/>
 	<!-- AdMob : identifiant d'application de TEST officiel de Google.
 	     TODO avant publication : remplacer par le vrai identifiant AdMob iOS. -->
 	<key>GADApplicationIdentifier</key>

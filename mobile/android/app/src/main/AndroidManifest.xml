@@ -58,6 +58,10 @@
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-3940256099942544~3347511713"/>
+        <!-- Aucune mesure publicitaire avant l'écran d'âge et le consentement. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT"
+            android:value="true" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
